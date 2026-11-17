@@ -99,6 +99,107 @@ LTR 0.71 / roll 4.45° / Md 3563 / ey 16.88-6.60 / QP 100%。
 
 ---
 
+## 3.5 控制策略的代码修改（逐文件）
+
+完整 diff：`CODE_CHANGES.patch`（393 行，`diff -u 生产 pmpc_core/ 实验 pmpc_core/`）。
+生产代码**未改动**，全部修改只存在于实验副本。
+
+### 3.5.1 `pmpc_init.m`（新增 7 个标量参数 + state 字段）
+```matlab
+M.Ts1 = 0.02;              % 近场细步长 [s]
+M.Ts2 = 0.02;              % 远场粗步长 [s]（=Ts1 时退化为均匀）
+M.Np1 = 0;                 % 近场细步数；0=全部用 Ts1
+M.Nc_af = 0;               % AFS 有效控制步数；0=等于 Nc
+M.Nc_db = 0;               % DB  有效控制步数；0=等于 Nc
+M.Nc_md = 0;               % CDC 有效控制步数；0=等于 Nc
+M.md_far_decay = 1.0;      % 远场 Md 保持率：1=ZOH保持，0=完全释放
+```
+并在 `state0` 中追加诊断/端点字段：
+`Inow4 / Inext4`（四角电流估计）、`tau_used`、`Fat0 / Fat16`、`endpoint_valid / fallback`。
+
+### 3.5.2 `build_prediction.m`（双区 ZOH + 远场 Md 释放）
+原来只算一个 `E = expm([A,B,D;0]*Ts)` 并在循环里复用。改为：
+```matlab
+E1 = expm(Mbig*M.Ts1);            % 近场
+A1 = [E1(1:7,1:7), E1(1:7,8:10); zeros(3,7), eye(3)];
+B1 = [E1(1:7,8:10); eye(3)];
+D1 = [E1(1:7,11:13); zeros(3)];
+
+E2 = expm(Mbig*M.Ts2);            % 远场
+A2 = ...; B2 = ...; D2 = ...;
+A2(:,10) = M.md_far_decay * A2(:,10);   % ← 关键：切断"保持的 Md 命令"对远场的影响
+B2(:,3)  = 0;                            % ← 远场不再接受新的 Md 增量
+
+for j = 1:N
+    if j <= Np1,  Aj=A1; Bj=B1; Dj=D1;   % 近场
+    else,         Aj=A2; Bj=B2; Dj=D2;   % 远场
+    end
+    x = Aj*x + Dj*[kap(j); offset];
+    X = Aj*X;
+    if j <= K, X(:,块j) += Bj; end
+end
+```
+第 7 个状态 `x7` 是实际 Md、第 10 个增广状态 `ζ10` 是"保持的 Md 命令"。
+`A2(:,10)=0` 同时切断 `ζ10` 对 `x7` 的驱动与 `ζ10` 自身的传递；配合 `τ=1e-4`，
+远场第一步 `x7` 即归零 —— 这就是"远场不再假定减振器持续出力"。
+
+### 3.5.3 `pmpc_step.m`（三处）
+**(a) 按步长加权的状态代价**（原来 `kron(eye(N),Q)`，每个节点等权）
+```matlab
+wp = repmat(Ts2/Ts1, N, 1);  wp(1:Np1) = 1;
+wp = wp / mean(wp);          % 均值归一化，保持总代价量级 -> priority_qp 的 w1/w2 无需重标定
+Q  = kron(diag(wp), Q0);
+wc = 同上(K 维);
+R  = kron(diag(1./wc), R0);  % 连续时间意义下 ∫||du/dt||²dt ≈ Σ||du_j||²/dt_j
+```
+**(b) 通道级控制视界**（AFS/DB/CDC 各自独立截断）
+```matlab
+kaf=Nc_af; kdb=Nc_db; kmd=Nc_md;    % <=0 表示等于 K
+duLimit = zeros(3*K,1);
+for j = 1:K
+    dt = Ts1; if j>Np1, dt=Ts2; end
+    dd = duMax*(dt/Ts_exec);  if j==1, dd=duMax; end
+    if j>kaf, dd(1)=0; end
+    if j>kdb, dd(2)=0; end
+    if j>kmd, dd(3)=0; end
+    duLimit(3*(j-1)+(1:3)) = dd;
+end
+```
+锁死后 `lb==ub`，由 `solve_qp` 的 `fixed` 消元**真正删除**这些决策变量（不是仅仅限幅）。
+
+**(c) 消除 Md 重复约束行**（原来 `j>K` 时对同一变量重复写 N-K 次相同不等式）
+```matlab
+if j < Kmd,      hiJ=MdhiPlan(j);  loJ=MdloPlan(j);
+elseif j==Kmd,   hiJ=hiTail(j);    loJ=loTail(j);   % 冻结点取 t>=Kmd 的区间交集
+else,            A(r:r+1,:)=0; b(r:r+1)=1; continue;  % 空行，保持固定行数
+end
+```
+`hiTail/loTail` 用**固定尺寸反向累积**预先算好，避免运行期变长切片触发 codegen 失败。
+
+### 3.5.4 `prepare_step.m`（非均匀预瞄）
+`reference` 子函数原按 `next = station + Vx*Ts` 均匀推进，改为按节点实际时长：
+```matlab
+dtj = Ts1; if j>Np1, dtj = Ts2; end
+next = station + m.Vx*dtj;        % Kim 2021 Eq.13：远场粗步必须真正往前看
+```
+
+### 3.5.5 `pmpc_preview.m`（11 行）
+`prepare_step` 的力界入参由 `zeros(4,1)` 改为 `state.damper_prev`；
+`prediction` 结构增加 `tau_d` 字段，使 preview 与 QP 复用同一个 τ
+（B 分支的 `tau_from_state` 设计）。
+
+### 3.5.6 未改动的部分
+- `tau_d_effective.m` / `tau_d_lookup.m`：0 行差异
+- 生产 `MAIN/pmpc_core/`、`MAIN/pmpc_mil.slx`：**完全未改**
+- NN 权重、CarSim 数据集：未改
+
+### 3.5.7 如何回退
+所有新参数默认值都退化为原行为：
+`Ts1=Ts2=Ts, Np1=0, Nc_af=Nc_db=Nc_md=0, md_far_decay=1.0`
+在该默认下与生产代码**逐位一致**（见 §3.2）。
+
+---
+
 ## 4. 阶段四：受控消融（关键，含两次自我更正）
 
 ### 4.1 Np=32 / Nc=20 / 视界 1.0 s（E 系列）
@@ -211,5 +312,7 @@ LTR 0.71 / roll 4.45° / Md 3563 / ey 16.88-6.60 / QP 100%。
 | `MULTI_HORIZON_RESULTS.md` | 多时域实现与结果（含需更正处） |
 | `STEP_INVESTIGATION.md` | 步长族消融 |
 | `plot_cmp.py` | 绘图脚本 |
+| `CODE_CHANGES.patch` | **控制代码与生产版本的完整 diff（393 行）** |
+| `pmpc_core/` | 实验用控制器代码（含多时域扩展） |
 
 ---

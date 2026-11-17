@@ -1,0 +1,393 @@
+--- ../../pmpc_core/pmpc_init.m	2026-11-15 11:22:41.553796900 +0800
++++ pmpc_core/pmpc_init.m	2026-11-17 14:37:37.595949200 +0800
+@@ -25,6 +25,13 @@
+ %% 3. 悬架系统响应参数
+ M.tau_d = 0.01;                 % 命令到实际 Md 的等效一阶时间常数 [s]
+ M.tau_md = 0.1;                 % Md 命令全范围变化时间 [s]
++M.Ts1 = 0.02;              % 近场细步长 [s]
++M.Ts2 = 0.02;              % 远场粗步长 [s]（=Ts1 时退化为均匀）
++M.Np1 = 0;                 % 近场细步数；0=全部用 Ts1（均匀）
++M.Nc_af = 0;               % AFS 有效控制步数；0=等于 Nc
++M.Nc_db = 0;               % DB  有效控制步数；0=等于 Nc
++M.Nc_md = 0;               % CDC 有效控制步数；0=等于 Nc
++M.md_far_decay = 1.0;      % 远场 Md 保持值衰减：1=ZOH保持，0=远场释放
+ M.tau_lead = 0;                 % CDC 时滞补偿的超前时间 [s]，0=不补偿
+ % CDC 执行器实现：1=连续（逆模型跟踪 Fdes）；2=SH 开关（按阻尼力/车身速度符号给 0/1.6 A）
+ M.cdc_mode = 1;
+@@ -451,7 +458,11 @@
+ state0 = struct('u_prev',zeros(3,1),'plan',zeros(3*M.Nc,1), ...
+     'path_index',1,'sw_prev',0,'brake_prev',zeros(4,1),'damper_prev',zeros(4,1), ...
+     'active_main',false(6*M.Nc+12*M.Np+2*(3*M.Nc+5),1), ...
+-    'active_brake',false(8,1),'active_damper',false(8,1));
++    'active_brake',false(8,1),'active_damper',false(8,1), ...
++    'Inow4',0.8*ones(4,1),'Inext4',0.8*ones(4,1), ...   % 上一拍四角电流估计，供 preview 算 tau
++    'tau_used',1e-4, ...                                % 本拍实际进预测矩阵的 tau（诊断）
++    'Fat0',zeros(4,1),'Fat16',zeros(4,1), ...           % 上一拍未排序端点力 [N]
++    'endpoint_valid',false,'fallback',true);             % 端点不可用时显式走保守分支
+ 
+ %% 11. 测量初始值
+ % 测量为 SI 单位，X/Y 为前轴参考点。
+--- ../../pmpc_core/pmpc_step.m	2026-11-14 19:26:27.824038900 +0800
++++ pmpc_core/pmpc_step.m	2026-11-17 12:38:41.827875100 +0800
+@@ -1,4 +1,4 @@
+-function [SW,Fdes,Tb,stateNext,Xlocal,Ylocal,logVec] = pmpc_step(meas,Reftraj,params,Flo,Fhi,state,prediction,delta_d) %#codegen
++function [SW,Fdes,Tb,stateNext,Xlocal,Ylocal,logVec] = pmpc_step(meas,Reftraj,params,Flo,Fhi,state,prediction,delta_d,Fat0,Fat16) %#codegen
+ %PMPC_STEP 100 Hz 控制入口。Reftraj/params 来自控制块的 Parameter 数据。
+ % 新分段接法增加prediction输入，直接接本拍pmpc_preview输出；不得加延迟。
+ % 保留6参调用供旧接线/离线使用；7参调用复用预测矩阵。stateNext由外部Unit Delay保存。
+@@ -19,6 +19,9 @@
+ %   MPC/ZENG 为固定值，Proposed 为按余量在线算出的动态权重。
+ 
+ if nargin<8, delta_d=0; end
++% Fat0/Fat16（可选，4x1）：未排序力界端点，给了就让 prepare_step 做极性正确的电流反推。
++% 接口由 MAIN 统一下发，模型目前未接，默认保持旧路径。
++if nargin<10, Fat0=[]; Fat16=[]; end
+ 
+ % 初始化
+ stateNext=state;
+@@ -87,7 +90,7 @@
+     return
+ end
+ % 1. 更新局部参考、轮胎工作点与执行器边界。
+-[c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d);
++[c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d,Fat0,Fat16);
+ if ~valid, return; end
+ % 输出当前时刻及 Np 个预测节点的局部参考路径坐标。
+ Xlocal=c.Xlocal;
+@@ -107,8 +110,28 @@
+     if ~prediction.valid, return; end
+     p=struct('Y',prediction.Y,'y',prediction.y, ...
+         'AI',prediction.AI,'Ut',prediction.Ut);
++    % QP 复用的就是 preview 那套 Y/y，所以 tau 也必须记 preview 的那个值。
++    tauUsed = prediction.tau_d;
+ else
+     p=build_prediction(c,params,state.plan);
++    tauUsed = c.tau_d_eff;      % 离线/旧接法：本拍口径
++end
++% 四角电流状态留到下一拍：preview 用它算 tau（preview→state→preview，无代数环）
++if isfield(c,'Inow4')
++    stateNext.Inow4 = c.Inow4;
++    stateNext.Inext4 = c.Inext4;
++end
++stateNext.tau_used = tauUsed;
++% 端点与诊断状态留到下一拍（preview/保守分支用），全部固定尺寸
++if isfield(c,'endpoint_valid')
++    stateNext.endpoint_valid = c.endpoint_valid;
++    stateNext.fallback       = c.fallback;
++end
++if ~isempty(Fat0)
++    stateNext.Fat0  = Fat0(:);
++    stateNext.Fat16 = Fat16(:);
++    stateNext.endpoint_valid = c.endpoint_valid;   % 只有真端点才算有效
++    stateNext.fallback       = c.fallback;
+ end
+ % 3. 构造目标函数和约束，并生成符合条件时可回退使用的候选计划。
+ [q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,params,state);
+@@ -242,6 +265,14 @@
+ % 4 个松弛分别对应横摆、后轴侧偏、LTR、道路；gamma 只缩放 DB 边界。
+ % 采用固定预测矩阵的尺寸，不用可调参数值分配求解器数组。
+ N=coder.const(size(p.Y,1)/7); K=coder.const(size(p.Y,2)/3);
++% 尾部区间交集：hiTail(j)=min(MdhiPlan(j:N))、loTail(j)=max(MdloPlan(j:N))。
++% 用固定尺寸反向累积，避免运行期变长切片触发 codegen 尺寸推断失败。
++hiTail=zeros(K,1); loTail=zeros(K,1);
++hiTail(K)=min(c.MdhiPlan(K:N)); loTail(K)=max(c.MdloPlan(K:N));
++for jj=K-1:-1:1
++    hiTail(jj)=min(hiTail(jj+1), c.MdhiPlan(jj));
++    loTail(jj)=max(loTail(jj+1), c.MdloPlan(jj));
++end
+ nd=3*K; n=nd+5;
+ % 固定参考尺度（SI，与工况无关），三种控制器共用。
+ % 输出给 logVec(26/27) 的两个松弛权重，先显式定成标量，
+@@ -254,12 +285,45 @@
+ EPS_LTR_REF=0.1; EPS_E_REF=0.1;
+ % 状态顺序 Vy/r/phi/p/ey/epsi/Md_actual；控制 delta/Mz/Md。
+ X_REF=[VY_REF;R_REF;PHI_REF;P_REF;EY_REF;EPSI_REF;1];
+-Q=diag(P.M.Q_norm./X_REF.^2);
+-Q=kron(eye(N),Q);
++Q0=diag(P.M.Q_norm./X_REF.^2);
++% 非均匀步长代价（Tan 2016 Eq.45 / Behrunani 2024 Eq.6）：
++% 前 Np1 步 Ts1、其余 Ts2；按 dt/Ts1 加权，再除以均值保持总代价量级
++% 与均匀网格一致，避免 priority_qp 的 w1/w2 自适应公式需要重标定。
++np1=P.M.Np1; if np1<=0 || np1>N, np1=N; end
++wp=repmat(P.M.Ts2/P.M.Ts1,N,1);
++for jj=1:N
++    if jj<=np1, wp(jj)=1; end
++end
++wp=wp/max(mean(wp),eps);
++Q=kron(diag(wp),Q0);
+ % 第一项是本拍下发的增量（10 ms）；其后是预测节点间增量（100 ms）。
+ % 同一组物理变化率分别按各自时间间隔换算，并统一用于约束与候选计划。
+-duLimit=repmat(c.duMax*(P.M.Ts/P.M.Ts_exec),K,1);
+-duLimit(1:3)=c.duMax;
++% 通道级控制视界：Nc_af/Nc_db/Nc_md<=0 表示等于 K
++kaf=P.M.Nc_af; if kaf<=0||kaf>K, kaf=K; end
++kdb=P.M.Nc_db; if kdb<=0||kdb>K, kdb=K; end
++kmd=P.M.Nc_md; if kmd<=0||kmd>K, kmd=K; end
++duLimit=zeros(3*K,1);
++for jj=1:K
++    if jj==1
++        dd=c.duMax;
++    else
++        dt= P.M.Ts1; if jj>np1, dt=P.M.Ts2; end
++        dd=c.duMax*(dt/P.M.Ts_exec);
++    end
++    if jj>kaf, dd(1)=0; end
++    if jj>kdb, dd(2)=0; end
++    if jj>kmd, dd(3)=0; end
++    duLimit(3*(jj-1)+(1:3))=dd;
++end
++% CDC 独立控制步数：Md 只在前 Kmd 个控制块内自由，之后冻结(ΔMd=0)。
++% lb==ub 的列会被 solve_qp 的 fixed 消元去掉，因此这是真降维，不只是限幅。
++Kmd=P.M.Nc_md;
++if Kmd<=0 || Kmd>K, Kmd=K; end
++% 远场不再施加 Md 幅值约束（提示词 j_md_max = min([N,K,Nc_md,Np1])）
++if Kmd>np1, Kmd=np1; end
++for j=Kmd+1:K
++    duLimit(3*j)=0;
++end
+ % 力界随速度移动时，上一Md命令可能已在首步区间外。
+ % 只增加回到首步区间所必需的Md增量额度，不放宽力界或转向/DB速率。
+ % R仍使用原c.duMax归一化，下面的修正不减弱平滑惩罚。
+@@ -278,7 +342,13 @@
+     if reachLo>reachHi, mdFeasible=false; end
+ end
+ % 控制增量按固定参考尺度归一化；不再使用 c.duMax 作为分母。
+-R=kron(eye(K),diag(P.M.R_norm./[DFYF_REF;MFX_REF;MD_REF].^2));
++R0=diag(P.M.R_norm./[DFYF_REF;MFX_REF;MD_REF].^2);
++% 连续时间意义下 int||du/dt||^2 dt ~ sum ||du_j||^2 / dt_j
++wc=repmat(P.M.Ts2/P.M.Ts1,K,1);
++for jj=1:K
++    if jj<=np1, wc(jj)=1; end
++end
++R=kron(diag(1./max(wc,eps)),R0);
+ Wb=0;                          % 只有 Proposed 对 DB 激活量定价
+ if P.M.controller==3, Wb=P.M.Wb; end
+ rho_g=1e-4*Wb;
+@@ -332,11 +402,22 @@
+     A(r,1:nd)=c.Henv*p.Y(rows,:)/EPS_E_REF;
+     A(r,nd+4)=-1;
+     b(r)=(c.Genv+c.kapNode(j)*c.gkap-c.Henv*p.y(rows))/EPS_E_REF;
+-    % j>Nc 时仍约束保持的最后一项 Md 命令，决策变量数不增加。
++    % Md 界：j<=K 每步一行；j>K 约束的都是同一个'保持到最后的 Md 命令'
++    % （同一行 AI、只有 b 不同），其可行域就是各区间之交 [max(Mdlo), min(Mdhi)]。
++    % 2026-11-16：尾部合并成一对行，行数从 2N 降到 2K+2。可行域逐点相同，
++    % 但去掉完全重复/近重复行后退化面变小，避免 active-set 在同一顶点上反复换基。
+     row=(min(j,K)-1)*3+3;
+     r=6*K+10*N+2*j-1;
+-    A(r,1:nd)=p.AI(row,:); b(r)=c.MdhiPlan(j)-p.Ut(row);
+-    A(r+1,1:nd)=-p.AI(row,:); b(r+1)=p.Ut(row)-c.MdloPlan(j);
++    if j < Kmd
++        hiJ=c.MdhiPlan(j); loJ=c.MdloPlan(j);
++    elseif j == Kmd
++        hiJ=hiTail(j); loJ=loTail(j);      % 冻结点：取 t>=Kmd 的区间交集
++    else
++        A(r:r+1,:)=0; b(r:r+1)=1;          % 占位，保持固定行数
++        continue
++    end
++    A(r,1:nd)=p.AI(row,:); b(r)=hiJ-p.Ut(row);
++    A(r+1,1:nd)=-p.AI(row,:); b(r+1)=p.Ut(row)-loJ;
+ end
+ 
+ % 投影已按执行周期对齐的上一拍候选计划，用预测安全余量计算目标优先级权重。
+--- ../../pmpc_core/prepare_step.m	2026-11-15 11:22:41.547170100 +0800
++++ pmpc_core/prepare_step.m	2026-11-17 12:38:47.231006000 +0800
+@@ -1,4 +1,4 @@
+-function [c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d) %#codegen
++function [c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d,Fat0,Fat16) %#codegen
+ %PREPARE_STEP 局部参考、轮胎切线、执行器边界及安全包络。
+ % 四角向量统一为 [L1;L2;R1;R2]，前轴 [1,3]，后轴 [2,4]。
+ % m 为 SI 测量，P 为参数，s 为跨拍状态，c 汇集本拍预测与约束数据。
+@@ -7,6 +7,13 @@
+ % 鱼钩工况在 pmpc_init 中把 M.afs_on 设为 false，u(1) 固定为 0。
+ 
+ if nargin<7, delta_d=0; end
++% Fat0/Fat16（可选，4x1）：未排序的 0 A / 1.6 A 端点力 [N]，来自边界模型。
++%   - 给了且四角 |Fat16-Fat0| > 1 N ：极性正确的力->电流反推（endpoint_valid=true）
++%   - 缺省或端点差近零       ：【不】用排序区间静默冒充，走显式保守分支
++%     endpoint_valid=false、fallback=true，tau 退到 mode 2 速度表（不声称方向信息）
++% 口径：这里的 I 是“带 GRU 历史 + 10 ms 平均端点”反推出的【电流估计】，
++% 不是实测 Ia（实际电流在阀模型之后，控制器看不到）。
++if nargin<9, Fat0=[]; Fat16=[]; end
+ 
+ V=params.vehicle; 
+ vx=max(meas.Vx,.5); 
+@@ -205,15 +212,31 @@
+ % 目标力用上一拍下发的 damper_prev：预测是在定 u 之前建的，
+ % 拿不到本拍目标，只能用上一拍方向做代理。
+ tauCorners = zeros(4,1); wCorners = zeros(4,1);
++Inow4 = 0.8*ones(4,1); Inext4 = 0.8*ones(4,1);
++% 只有 mode 3/4 依赖端点反推电流；mode 1/2 的 tau 与电流无关，
++% 不能因为端点缺失就把 mode1 的常数 tau 换成速度表（曾使 noComp 实际用了 0.017）。
++needEndpoints = (params.M.tau_d_mode==3) || (params.M.tau_d_mode==4);
++endpoint_valid = needEndpoints && ~isempty(Fat0) && all(abs(Fat16(:)-Fat0(:)) > 1);
++fallback = needEndpoints && ~endpoint_valid;
+ for i = 1:4
+-    den = hi(i) - lo(i);
+-    if den < 1
+-        InowI = 0.8; InextI = 0.8;
++    if endpoint_valid
++        % 极性感知：F_at0/F_at16 未排序，“电流越大越软”的方向自动保留
++        denP = Fat16(i) - Fat0(i);
++        InowI  = min(max(1.6*(Fd(i)                - Fat0(i))/denP, 0), 1.6);
++        InextI = min(max(1.6*(state.damper_prev(i) - Fat0(i))/denP, 0), 1.6);
++        Inow4(i)  = InowI;
++        Inext4(i) = InextI;
++        tauCorners(i) = tau_d_effective(params.M, InowI, InextI, 1000*meas.vd(i));
++    elseif needEndpoints
++        % 显式保守分支（仅 mode3/4）：不拿排序区间反推电流，退到速度表
++        Inow4(i)  = 0.8; Inext4(i) = 0.8;
++        tauCorners(i) = tau_d_effective(params.M, 0.8, 0.8, ...
++                                       abs(1000*meas.vd(i)), 2);
+     else
+-        InowI  = min(max(1.6*(Fd(i)            - lo(i))/den, 0), 1.6);
+-        InextI = min(max(1.6*(state.damper_prev(i) - lo(i))/den, 0), 1.6);
++        % mode1/2：tau 与电流无关，按本 mode 正常求值（mode1 -> M.tau_d）
++        Inow4(i)  = 0.8; Inext4(i) = 0.8;
++        tauCorners(i) = tau_d_effective(params.M, 0.8, 0.8, 1000*meas.vd(i));
+     end
+-    tauCorners(i) = tau_d_lookup(InowI, InextI, 1000*meas.vd(i));
+     wCorners(i)   = abs(Bd(i)) * abs(state.damper_prev(i) - Fd(i));
+ end
+ tauW = sum(wCorners);
+@@ -231,6 +254,9 @@
+     'vd',meas.vd(:), ...
+     'brakeMax',brakeMax,'umin',umin,'umax',umax,'duMax',duMax, ...
+     'MdloPlan',MdloPlan,'MdhiPlan',MdhiPlan,'tau_d_eff',tauEff,'tau_d_dom',tauDomV, ...
++    'Inow4',Inow4,'Inext4',Inext4, ...
++    'endpoint_valid',endpoint_valid,'fallback',fallback, ...
++    'Fat0',Fat0(:),'Fat16',Fat16(:), ...
+     'Hsh',Hsh,'Gsh',Gsh,'Hr',[Hr;-Hr],'Gr',Gr,'Or',[Or;-Or], ...
+     'Henv',Henv,'Genv',Genv,'gkap',[af^2;rear^2;-af^2;-rear^2]/2, ...
+     'Xlocal',Xlocal,'Ylocal',Ylocal);
+@@ -282,8 +308,11 @@
+ Ylocal(1)=interp1(W(:,7),W(:,3),sCurrent,'linear');
+ % 恒速预瞄：kap 为预测扰动曲率，kn 为节点曲率；yr 按七状态逐节点堆叠。
+ K=-V.m/(2*V.L^2)*(V.lf/V.CarHat-V.lr/V.CafHat);
++% 非均匀网格预瞄（Kim 2021 Eq.13）：前 Np1 步按 Ts1 积分弧长，其余按 Ts2。
++np1=P.M.Np1; if np1<=0||np1>N, np1=N; end
+ for j=1:N
+-    next=station+m.Vx*P.M.Ts;
++    dtj=P.M.Ts1; if j>np1, dtj=P.M.Ts2; end
++    next=station+m.Vx*dtj;
+     sCurrent=min(max(station,W(1,7)),W(end,7));
+     sQuery=min(max(next,W(1,7)),W(end,7));
+     Xlocal(j+1)=interp1(W(:,7),W(:,2),sQuery,'linear');
+--- ../../pmpc_core/build_prediction.m	2026-11-15 10:30:14.462777000 +0800
++++ pmpc_core/build_prediction.m	2026-11-17 12:20:34.370237400 +0800
+@@ -1,7 +1,10 @@
+-function p=build_prediction(c,P,plan) %#codegen
++function p=build_prediction(c,P,plan,tauIn) %#codegen
+ %BUILD_PREDICTION 线性化 + 精确 ZOH + 控制增量预测。
+ % x=[Vy;r;phi;p;ey;epsi;Md_actual], u=[delta;Mz;Md_command]。
+ % c 为本拍工作点，plan 提供固定控制时域尺寸；N=Np，K=Nc。
++% tauIn（可选，标量）：本拍时滞常数。preview 用上一拍电流状态算好后传进来，
++% 保证 preview 与 QP 用的是同一个 tau；不传则按 c 里的本拍口径现算。
++if nargin<4, tauIn=[]; end
+ 
+ N=coder.const(size(c.kap,1)); 
+ K=coder.const(numel(plan)/3);
+@@ -34,46 +37,56 @@
+ % 时变时滞（M.tau_d_mode=2）：由四角压缩速度幅值决定，标定自力阶跃响应
+ % 的 t10-90（50/100/200/400 mm/s -> 17/19/22/22 ms）。分段线性、末段饱和。
+ % M.tau_d_mode=1（默认）用常数 M.tau_d。
+-if isfield(M,'tau_d_mode') && (M.tau_d_mode==3 || M.tau_d_mode==4)
+-    % 3 = 四角加权聚合，4 = 主导角；两者都在 prepare_step 里算好放进 c
++if ~isempty(tauIn)
++    tau_d = max(tauIn, 1e-4);     % preview 交过来的同一拍 tau（含下限）
++elseif isfield(M,'tau_d_mode') && (M.tau_d_mode==3 || M.tau_d_mode==4)
++    % 3 = 四角加权聚合，4 = 主导角；聚合权重与主导角都在 prepare_step 里算好放进 c
+     if M.tau_d_mode==3, tau_d = c.tau_d_eff; else, tau_d = c.tau_d_dom; end
+-elseif isfield(M,'tau_d_mode') && M.tau_d_mode==2
+-    vmag=1000*mean(abs(c.vd));            % [mm/s]
+-    if vmag<=50
+-        tau_d=0.017;
+-    elseif vmag<=100
+-        tau_d=0.017+0.002*(vmag-50)/50;
+-    elseif vmag<=200
+-        tau_d=0.019+0.003*(vmag-100)/100;
+-    else
+-        tau_d=0.022;
+-    end
+ else
+-    tau_d=M.tau_d;
++    tau_d = tau_d_effective(M, 0.8, 0.8, 1000*mean(abs(c.vd)));
+ end
+ tau_d=max(tau_d,1e-4);
+ A=[A,B(:,3);zeros(1,6),-1/tau_d];
+ B(:,3)=0; B=[B;0,0,1/tau_d]; D=[D;zeros(1,3)];
+ 
+ % 矩阵指数同时求 Ad/Bd/Dd，输入与扰动在预测步内零阶保持。
+-E=expm([A,B,D;zeros(6,13)]*M.Ts);
+-
+-% 增广上一拍输入，改用控制增量为决策量：zeta=[x;u_previous]。
+-A=[E(1:7,1:7),E(1:7,8:10);zeros(3,7),eye(3)];
+-B=[E(1:7,8:10);eye(3)]; D=[E(1:7,11:13);zeros(3)];
++Mbig=[A,B,D;zeros(6,13)];
++% ---- 两阶段非均匀网格（Tan 2016 / Kim 2021） ----
++% Ts1 近场细步长，Ts2 远场粗步长，前 Np1 步用 Ts1。参数为标量，向量在此本地构造。
++E1=expm(Mbig*M.Ts1);
++A1=[E1(1:7,1:7),E1(1:7,8:10);zeros(3,7),eye(3)];
++B1=[E1(1:7,8:10);eye(3)]; D1=[E1(1:7,11:13);zeros(3)];
++uniform=(abs(M.Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12);
++if uniform
++    A2=A1; B2=B1; D2=D1;
++else
++    E2=expm(Mbig*M.Ts2);
++    A2=[E2(1:7,1:7),E2(1:7,8:10);zeros(3,7),eye(3)];
++    B2=[E2(1:7,8:10);eye(3)]; D2=[E2(1:7,11:13);zeros(3)];
++    % Kuan 2023 Eq.23：远场释放保持的 Md 命令（第10个增广状态）
++    A2(:,10)=M.md_far_decay*A2(:,10);
++    if M.Nc_md>0 && M.Nc_md<=M.Np1, B2(:,3)=0; end
++end
++np1=M.Np1;
++if np1<=0 || np1>N, np1=N; end
+ 
+ % x/y 是零增量自由响应，X/Y 是控制增量映射；控制时域后保持末端输入。
+ X=zeros(10,3*K); x=c.zeta;
+ Y=zeros(7*N,3*K); y=zeros(7*N,1);
+ for j=1:N
+-    x=A*x+D*[c.kap(j);c.offset];
+-    X=A*X;
+-    if j<=K, X(:,(j-1)*3+(1:3))=X(:,(j-1)*3+(1:3))+B; end
++    if j<=np1
++        Aj=A1; Bj=B1; Dj=D1;
++    else
++        Aj=A2; Bj=B2; Dj=D2;
++    end
++    x=Aj*x+Dj*[c.kap(j);c.offset];
++    X=Aj*X;
++    if j<=K, X(:,(j-1)*3+(1:3))=X(:,(j-1)*3+(1:3))+Bj; end
+     y((j-1)*7+(1:7))=x(1:7);
+     Y((j-1)*7+(1:7),:)=X(1:7,:);
+ end
+ 
+ % 预测状态=y+Y*DeltaU；绝对输入序列=Ut+AI*DeltaU。
+ p=struct('Y',Y,'y',y,'AI',kron(tril(ones(K)),eye(3)), ...
+-    'Ut',repmat(c.zeta(8:10),K,1));
++    'Ut',repmat(c.zeta(8:10),K,1),'tau_d',tau_d);
+ end
+--- ../../pmpc_core/pmpc_preview.m	2026-11-12 12:58:47.518611200 +0800
++++ pmpc_core/pmpc_preview.m	2026-11-17 12:20:34.196374600 +0800
+@@ -12,7 +12,7 @@
+ nd=coder.const(numel(state.plan));
+ cmpRD_preview=repmat(1000*meas.vd,1,N);
+ prediction=struct('Y',zeros(7*N,nd),'y',zeros(7*N,1), ...
+-    'AI',zeros(nd,nd),'Ut',zeros(nd,1),'valid',false);
++    'AI',zeros(nd,nd),'Ut',zeros(nd,1),'valid',false,'tau_d',1e-4);
+ if meas.Vx<=0 || any(~isfinite([meas.X;meas.Y;meas.Vx;meas.Vy; ...
+         meas.yaw;meas.r;meas.phi;meas.p;meas.vd;meas.delta_front; ...
+         meas.steering_wheel;meas.Fx;meas.Fy;meas.Fz;meas.Fd;meas.Td; ...
+@@ -22,7 +22,12 @@
+ % 零力界仅满足工作点接口；预测矩阵不读取 Flo/Fhi、MdloPlan 或 duMax。
+ [c,~,valid]=prepare_step(meas,Reftraj,params,zeros(4,1),zeros(4,1),state,delta_d);
+ if ~valid, return; end
+-p=build_prediction(c,params,state.plan);
++% tau 用【上一拍】四角电流状态算（state.Inow4/Inext4 由 pmpc_step 写入），
++% 这样 preview 不需要本拍力界，数据链 preview -> state -> preview 无代数环；
++% 同一个 tau 交给 build_prediction，QP 复用的就是这套矩阵，口径自然一致。
++tauIn = tau_from_state(params.M, state, meas, params);
++p=build_prediction(c,params,state.plan,tauIn);
++prediction.tau_d = p.tau_d;
+ prediction.Y=p.Y; prediction.y=p.y;
+ prediction.AI=p.AI; prediction.Ut=p.Ut;
+ prediction.valid=all(isfinite(p.Y(:))) && all(isfinite(p.y));

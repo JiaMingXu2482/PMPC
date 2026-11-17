@@ -31,7 +31,7 @@ M.Np1 = 0;                 % 近场细步数；0=全部用 Ts1（均匀）
 M.Nc_af = 0;               % AFS 有效控制步数；0=等于 Nc
 M.Nc_db = 0;               % DB  有效控制步数；0=等于 Nc
 M.Nc_md = 0;               % CDC 有效控制步数；0=等于 Nc
-M.md_far_decay = 1.0;      % 远场 Md 保持值衰减：1=ZOH保持，0=远场释放              % CDC(Md) 独立控制步数；空=与 Nc 相同
+M.md_far_decay = 1.0;      % 远场 Md 保持值衰减：1=ZOH保持，0=远场释放
 M.tau_lead = 0;                 % CDC 时滞补偿的超前时间 [s]，0=不补偿
 % CDC 执行器实现：1=连续（逆模型跟踪 Fdes）；2=SH 开关（按阻尼力/车身速度符号给 0/1.6 A）
 M.cdc_mode = 1;
