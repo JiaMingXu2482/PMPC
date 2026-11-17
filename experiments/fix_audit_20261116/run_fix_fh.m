@@ -217,7 +217,7 @@ P.M.preview_L     = cfg.preview_L;
 P.M.preview_alpha = cfg.preview_alpha;
 for f = {'tau_d','preview_L','preview_alpha','tau_lead','cdc_mode','tau_d_mode', ...
          'w1_max','w2_max','margin_mode','tau_d_mode','tau_lead_eff','R_norm','Q_norm','slack_w','w_env','Wb', ...
-         'afs_on','mz_on','w_prev_alloc','tau_md','Nc_Md','Ts1','Ts2','Ts2_v50','Ts2_v100','Np1','Nc_af','Nc_db','Nc_md','md_far_decay'}
+         'afs_on','mz_on','w_prev_alloc','tau_md','Nc_Md','Ts1','Ts2','Ts2_v50','Ts2_v100','C_phi_far','Np1','Nc_af','Nc_db','Nc_md','md_far_decay'}
     if isfield(opts,f{1}), P.M.(f{1}) = opts.(f{1}); end
 end
 

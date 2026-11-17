@@ -66,22 +66,37 @@ end
 E1=expm(Mbig*M.Ts1);
 A1=[E1(1:7,1:7),E1(1:7,8:10);zeros(3,7),eye(3)];
 B1=[E1(1:7,8:10);eye(3)]; D1=[E1(1:7,11:13);zeros(3)];
-uniform=(abs(Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12);
+uniform=(abs(Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12) && (M.C_phi_far<=0);
 if uniform
     A2=A1; B2=B1; D2=D1;
 else
-    E2=expm(Mbig*Ts2);
+    if M.C_phi_far>0
+        % 远场不再延续旧命令的符号，而是让 x(7) 跟踪被动侧倾阻尼
+        %   Md_pass = -sign(A(4,7)) * C_phi * p
+        % A(4,7) = -1/Ix < 0，故实际为 +C_phi*p，与 0 A 实测 LSQ 同号（R2=0.974）。
+        Mbig_far=Mbig;
+        Mbig_far(7,4)=Mbig_far(7,4) - sign(A(4,7))*(M.C_phi_far/tau_d);
+        E2=expm(Mbig_far*Ts2);
+    else
+        E2=expm(Mbig*Ts2);
+    end
     A2=[E2(1:7,1:7),E2(1:7,8:10);zeros(3,7),eye(3)];
     B2=[E2(1:7,8:10);eye(3)]; D2=[E2(1:7,11:13);zeros(3)];
+    if M.C_phi_far>0
+        A2(:,10)=0;   % 远场无命令托底
+        B2(:,3)=0;
+    end
     % Kuan 2023 Eq.23：远场释放保持的 Md 命令（第10个增广状态）
     % md_far_decay 定义在参考步长 0.05 s 下；折算到实际 Ts2，保证物理衰减时间不随网格变化。
     % decay_step^1 对应每步 Ts2，故 decay_step = md_far_decay^(Ts2/0.05)。
-    if M.md_far_decay<=0
-        decayStep=0;
-    else
-        decayStep=M.md_far_decay^(Ts2/0.05);
+    if M.C_phi_far<=0
+        if M.md_far_decay<=0
+            decayStep=0;
+        else
+            decayStep=M.md_far_decay^(Ts2/0.05);
+        end
+        A2(:,10)=decayStep*A2(:,10);
     end
-    A2(:,10)=decayStep*A2(:,10);
     if M.Nc_md>0 && M.Nc_md<=M.Np1, B2(:,3)=0; end
 end
 np1=M.Np1;

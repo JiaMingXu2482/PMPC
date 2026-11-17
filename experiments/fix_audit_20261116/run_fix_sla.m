@@ -92,7 +92,7 @@ if isfield(opts,'horizon') && ~isempty(opts.horizon), hz = opts.horizon; end
 [P,R,s0,m0] = pmpc_init(2,ctrl,hz);
 for f = {'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb', ...
          'w1_max','w2_max','margin_mode','tau_d_mode','tau_lead_eff','rho_min','tau_d','cdc_mode', ...
-         'preview_L','preview_alpha','w1_gain','w2_gain','Ts1','Ts2','Np1','Nc_md','md_far_decay','Nc_Md'}
+         'preview_L','preview_alpha','w1_gain','w2_gain','Ts1','Ts2','Np1','Nc_md','md_far_decay','C_phi_far','Nc_Md'}
     if isfield(opts,f{1}), P.M.(f{1}) = opts.(f{1}); end
 end
 
