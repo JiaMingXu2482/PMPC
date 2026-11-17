@@ -1,10 +1,11 @@
-function p=build_prediction(c,P,plan,tauIn) %#codegen
+function p=build_prediction(c,P,plan,tauIn,capScale) %#codegen
 %BUILD_PREDICTION 线性化 + 精确 ZOH + 控制增量预测。
 % x=[Vy;r;phi;p;ey;epsi;Md_actual], u=[delta;Mz;Md_command]。
 % c 为本拍工作点，plan 提供固定控制时域尺寸；N=Np，K=Nc。
 % tauIn（可选，标量）：本拍时滞常数。preview 用上一拍电流状态算好后传进来，
 % 保证 preview 与 QP 用的是同一个 tau；不传则按 c 里的本拍口径现算。
-if nargin<4, tauIn=[]; end
+if nargin<4, tauIn=0; end
+if nargin<5, capScale=1; end
 
 N=coder.const(size(c.kap,1)); 
 K=coder.const(numel(plan)/3);
@@ -37,7 +38,7 @@ D=[0,cd/V.m,1/V.m;0,V.lf*cd/V.Iz,-V.lr/V.Iz;0,0,0; ...
 % 时变时滞（M.tau_d_mode=2）：由四角压缩速度幅值决定，标定自力阶跃响应
 % 的 t10-90（50/100/200/400 mm/s -> 17/19/22/22 ms）。分段线性、末段饱和。
 % M.tau_d_mode=1（默认）用常数 M.tau_d。
-if ~isempty(tauIn)
+if tauIn>0
     tau_d = max(tauIn, 1e-4);     % preview 交过来的同一拍 tau（含下限）
 elseif isfield(M,'tau_d_mode') && (M.tau_d_mode==3 || M.tau_d_mode==4)
     % 3 = 四角加权聚合，4 = 主导角；聚合权重与主导角都在 prepare_step 里算好放进 c
@@ -66,7 +67,7 @@ end
 E1=expm(Mbig*M.Ts1);
 A1=[E1(1:7,1:7),E1(1:7,8:10);zeros(3,7),eye(3)];
 B1=[E1(1:7,8:10);eye(3)]; D1=[E1(1:7,11:13);zeros(3)];
-uniform=(abs(Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12) && (M.C_phi_far<=0);
+uniform=(abs(Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12) && (M.C_phi_far<=0) && (capScale>=1);
 if uniform
     A2=A1; B2=B1; D2=D1;
 else
@@ -93,7 +94,7 @@ else
         if M.md_far_decay<=0
             decayStep=0;
         else
-            decayStep=M.md_far_decay^(Ts2/0.05);
+            decayStep=(M.md_far_decay*capScale)^(Ts2/0.05);
         end
         A2(:,10)=decayStep*A2(:,10);
     end

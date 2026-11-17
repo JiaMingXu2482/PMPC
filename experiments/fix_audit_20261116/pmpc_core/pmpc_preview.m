@@ -26,7 +26,7 @@ if ~valid, return; end
 % 这样 preview 不需要本拍力界，数据链 preview -> state -> preview 无代数环；
 % 同一个 tau 交给 build_prediction，QP 复用的就是这套矩阵，口径自然一致。
 tauIn = tau_from_state(params.M, state, meas, params);
-p=build_prediction(c,params,state.plan,tauIn);
+p=build_prediction(c,params,state.plan,tauIn,1);
 prediction.tau_d = p.tau_d;
 prediction.Y=p.Y; prediction.y=p.y;
 prediction.AI=p.AI; prediction.Ut=p.Ut;

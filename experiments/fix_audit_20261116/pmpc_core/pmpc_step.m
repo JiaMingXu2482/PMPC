@@ -111,9 +111,11 @@ if nargin>=7
     p=struct('Y',prediction.Y,'y',prediction.y, ...
         'AI',prediction.AI,'Ut',prediction.Ut);
     % QP 复用的就是 preview 那套 Y/y，所以 tau 也必须记 preview 的那个值。
+    % preview 复用了正常预测矩阵，但高优先级约束仍需能力不足情形，故单独算出 pR。
+    [~,pR]=build_prediction_pair(c,params,state.plan,prediction.tau_d,params.M.md_cap_scale);
     tauUsed = prediction.tau_d;
 else
-    p=build_prediction(c,params,state.plan);
+    [p,pR]=build_prediction_pair(c,params,state.plan,0,params.M.md_cap_scale);
     tauUsed = c.tau_d_eff;      % 离线/旧接法：本拍口径
 end
 % 四角电流状态留到下一拍：preview 用它算 tau（preview→state→preview，无代数环）
@@ -134,7 +136,7 @@ if ~isempty(Fat0)
     stateNext.fallback       = c.fallback;
 end
 % 3. 构造目标函数和约束，并生成符合条件时可回退使用的候选计划。
-[q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,params,state);
+[q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,pR,params,state);
 % 4. 先使用逐步预瞄界；已知Md区间不相容时直接跳过该QP。
 z=zeros(size(q.f)); ok=false;
 if mdFeasible
@@ -147,7 +149,7 @@ if ~ok && ~useCandidate
     local=c;
     local.MdloPlan(:)=c.MdloPlan(1);
     local.MdhiPlan(:)=c.MdhiPlan(1);
-    [q,candidate,useCandidate,~,wr,wl]=build_qp(local,p,params,state);
+    [q,candidate,useCandidate,~,wr,wl]=build_qp(local,p,pR,params,state);
     [z,ok,stateNext.active_main]=solve_qp(q,false(size(state.active_main)));
 end
 % 5. 本拍执行第一项增量；仅将后续候选计划按实际执行周期对齐。
@@ -260,7 +262,7 @@ Fdes=s.damper_prev;
 end
 
 %% QP 目标与约束组装
-function [q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,P,s) %#codegen
+function [q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,pR,P,s) %#codegen
 %BUILD_QP z=[DeltaU;s_r;s_alpha;s_LTR;s_env;gamma_DB]，A*z<=b。
 % 4 个松弛分别对应横摆、后轴侧偏、LTR、道路；gamma 只缩放 DB 边界。
 % 采用固定预测矩阵的尺寸，不用可调参数值分配求解器数组。
@@ -410,9 +412,10 @@ for j=1:N
     b(r)=(c.Gsh(3:4)-c.Hsh(3:4,:)*p.y(rows))/EPS_A_REF;
     r=6*K+4*N+(j-1)*2+(1:2);
     ur=(min(j,K)-1)*3+(1:3);
-    A(r,1:nd)=(c.Hr*p.Y(rows,:)+c.Or*p.AI(ur,:))/EPS_LTR_REF;
+    % 高优先级安全约束用能力不足情形 pR；代价与其余约束仍用正常预测 p。
+    A(r,1:nd)=(c.Hr*pR.Y(rows,:)+c.Or*pR.AI(ur,:))/EPS_LTR_REF;
     A(r,nd+3)=-1;
-    b(r)=(c.Gr-c.Hr*p.y(rows)-c.Or*p.Ut(ur))/EPS_LTR_REF;
+    b(r)=(c.Gr-c.Hr*pR.y(rows)-c.Or*pR.Ut(ur))/EPS_LTR_REF;
     r=6*K+6*N+(j-1)*4+(1:4);
     A(r,1:nd)=c.Henv*p.Y(rows,:)/EPS_E_REF;
     A(r,nd+4)=-1;
