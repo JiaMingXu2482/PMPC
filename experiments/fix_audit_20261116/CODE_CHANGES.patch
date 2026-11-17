@@ -28,7 +28,7 @@
  %% 11. 测量初始值
  % 测量为 SI 单位，X/Y 为前轴参考点。
 --- ../../pmpc_core/pmpc_step.m	2026-11-14 19:26:27.824038900 +0800
-+++ pmpc_core/pmpc_step.m	2026-11-17 12:38:41.827875100 +0800
++++ pmpc_core/pmpc_step.m	2026-11-17 14:54:52.455878100 +0800
 @@ -1,4 +1,4 @@
 -function [SW,Fdes,Tb,stateNext,Xlocal,Ylocal,logVec] = pmpc_step(meas,Reftraj,params,Flo,Fhi,state,prediction,delta_d) %#codegen
 +function [SW,Fdes,Tb,stateNext,Xlocal,Ylocal,logVec] = pmpc_step(meas,Reftraj,params,Flo,Fhi,state,prediction,delta_d,Fat0,Fat16) %#codegen
@@ -148,7 +148,7 @@
  % 力界随速度移动时，上一Md命令可能已在首步区间外。
  % 只增加回到首步区间所必需的Md增量额度，不放宽力界或转向/DB速率。
  % R仍使用原c.duMax归一化，下面的修正不减弱平滑惩罚。
-@@ -278,7 +342,13 @@
+@@ -278,7 +342,20 @@
      if reachLo>reachHi, mdFeasible=false; end
  end
  % 控制增量按固定参考尺度归一化；不再使用 c.duMax 作为分母。
@@ -159,11 +159,18 @@
 +for jj=1:K
 +    if jj<=np1, wc(jj)=1; end
 +end
-+R=kron(diag(1./max(wc,eps)),R0);
++invw=1./max(wc,eps);
++% 均值归一化：均匀网格 invw≡1 -> R 不变（逐位一致）；
++% 非均匀时保持 near/far 的相对权重（按时长反比），但总控制代价量级与均匀网格一致，
++% 避免 priority_qp 的自适应 w2 因代价尺度漂移而改变折中。
++% 不做均值归一化：按连续时间 int||du/dt||^2 dt ~ sum||du_j||^2/dt_j，
++% R_j = R0*Ts1/dt_j 才能保持相同变化率的代价一致。
++% 实测（P4 vs P5）：均值归一化使非均匀从 0.67 退化到 0.69，故不采用。
++R=kron(diag(invw),R0);
  Wb=0;                          % 只有 Proposed 对 DB 激活量定价
  if P.M.controller==3, Wb=P.M.Wb; end
  rho_g=1e-4*Wb;
-@@ -332,11 +402,22 @@
+@@ -332,11 +409,22 @@
      A(r,1:nd)=c.Henv*p.Y(rows,:)/EPS_E_REF;
      A(r,nd+4)=-1;
      b(r)=(c.Genv+c.kapNode(j)*c.gkap-c.Henv*p.y(rows))/EPS_E_REF;
@@ -273,7 +280,7 @@
      sQuery=min(max(next,W(1,7)),W(end,7));
      Xlocal(j+1)=interp1(W(:,7),W(:,2),sQuery,'linear');
 --- ../../pmpc_core/build_prediction.m	2026-11-15 10:30:14.462777000 +0800
-+++ pmpc_core/build_prediction.m	2026-11-17 12:20:34.370237400 +0800
++++ pmpc_core/build_prediction.m	2026-11-17 14:44:16.233428100 +0800
 @@ -1,7 +1,10 @@
 -function p=build_prediction(c,P,plan) %#codegen
 +function p=build_prediction(c,P,plan,tauIn) %#codegen
@@ -286,7 +293,7 @@
  
  N=coder.const(size(c.kap,1)); 
  K=coder.const(numel(plan)/3);
-@@ -34,46 +37,56 @@
+@@ -34,46 +37,63 @@
  % 时变时滞（M.tau_d_mode=2）：由四角压缩速度幅值决定，标定自力阶跃响应
  % 的 t10-90（50/100/200/400 mm/s -> 17/19/22/22 ms）。分段线性、末段饱和。
  % M.tau_d_mode=1（默认）用常数 M.tau_d。
@@ -336,7 +343,14 @@
 +    A2=[E2(1:7,1:7),E2(1:7,8:10);zeros(3,7),eye(3)];
 +    B2=[E2(1:7,8:10);eye(3)]; D2=[E2(1:7,11:13);zeros(3)];
 +    % Kuan 2023 Eq.23：远场释放保持的 Md 命令（第10个增广状态）
-+    A2(:,10)=M.md_far_decay*A2(:,10);
++    % md_far_decay 定义在参考步长 0.05 s 下；折算到实际 Ts2，保证物理衰减时间不随网格变化。
++    % decay_step^1 对应每步 Ts2，故 decay_step = md_far_decay^(Ts2/0.05)。
++    if M.md_far_decay<=0
++        decayStep=0;
++    else
++        decayStep=M.md_far_decay^(M.Ts2/0.05);
++    end
++    A2(:,10)=decayStep*A2(:,10);
 +    if M.Nc_md>0 && M.Nc_md<=M.Np1, B2(:,3)=0; end
 +end
 +np1=M.Np1;

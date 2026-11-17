@@ -64,7 +64,14 @@ else
     A2=[E2(1:7,1:7),E2(1:7,8:10);zeros(3,7),eye(3)];
     B2=[E2(1:7,8:10);eye(3)]; D2=[E2(1:7,11:13);zeros(3)];
     % Kuan 2023 Eq.23：远场释放保持的 Md 命令（第10个增广状态）
-    A2(:,10)=M.md_far_decay*A2(:,10);
+    % md_far_decay 定义在参考步长 0.05 s 下；折算到实际 Ts2，保证物理衰减时间不随网格变化。
+    % decay_step^1 对应每步 Ts2，故 decay_step = md_far_decay^(Ts2/0.05)。
+    if M.md_far_decay<=0
+        decayStep=0;
+    else
+        decayStep=M.md_far_decay^(M.Ts2/0.05);
+    end
+    A2(:,10)=decayStep*A2(:,10);
     if M.Nc_md>0 && M.Nc_md<=M.Np1, B2(:,3)=0; end
 end
 np1=M.Np1;

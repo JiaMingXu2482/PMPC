@@ -348,7 +348,14 @@ wc=repmat(P.M.Ts2/P.M.Ts1,K,1);
 for jj=1:K
     if jj<=np1, wc(jj)=1; end
 end
-R=kron(diag(1./max(wc,eps)),R0);
+invw=1./max(wc,eps);
+% 均值归一化：均匀网格 invw≡1 -> R 不变（逐位一致）；
+% 非均匀时保持 near/far 的相对权重（按时长反比），但总控制代价量级与均匀网格一致，
+% 避免 priority_qp 的自适应 w2 因代价尺度漂移而改变折中。
+% 不做均值归一化：按连续时间 int||du/dt||^2 dt ~ sum||du_j||^2/dt_j，
+% R_j = R0*Ts1/dt_j 才能保持相同变化率的代价一致。
+% 实测（P4 vs P5）：均值归一化使非均匀从 0.67 退化到 0.69，故不采用。
+R=kron(diag(invw),R0);
 Wb=0;                          % 只有 Proposed 对 DB 激活量定价
 if P.M.controller==3, Wb=P.M.Wb; end
 rho_g=1e-4*Wb;
