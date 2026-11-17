@@ -1,5 +1,5 @@
 --- ../../pmpc_core/pmpc_init.m	2026-11-15 11:22:41.553796900 +0800
-+++ pmpc_core/pmpc_init.m	2026-11-17 15:35:18.873605500 +0800
++++ pmpc_core/pmpc_init.m	2026-11-17 17:19:10.933927400 +0800
 @@ -25,6 +25,16 @@
  %% 3. 悬架系统响应参数
  M.tau_d = 0.01;                 % 命令到实际 Md 的等效一阶时间常数 [s]
@@ -31,7 +31,7 @@
  %% 11. 测量初始值
  % 测量为 SI 单位，X/Y 为前轴参考点。
 --- ../../pmpc_core/pmpc_step.m	2026-11-14 19:26:27.824038900 +0800
-+++ pmpc_core/pmpc_step.m	2026-11-17 15:04:12.133164100 +0800
++++ pmpc_core/pmpc_step.m	2026-11-17 17:19:10.954846900 +0800
 @@ -1,4 +1,4 @@
 -function [SW,Fdes,Tb,stateNext,Xlocal,Ylocal,logVec] = pmpc_step(meas,Reftraj,params,Flo,Fhi,state,prediction,delta_d) %#codegen
 +function [SW,Fdes,Tb,stateNext,Xlocal,Ylocal,logVec] = pmpc_step(meas,Reftraj,params,Flo,Fhi,state,prediction,delta_d,Fat0,Fat16) %#codegen
@@ -208,7 +208,7 @@
  
  % 投影已按执行周期对齐的上一拍候选计划，用预测安全余量计算目标优先级权重。
 --- ../../pmpc_core/prepare_step.m	2026-11-15 11:22:41.547170100 +0800
-+++ pmpc_core/prepare_step.m	2026-11-17 15:04:12.133164100 +0800
++++ pmpc_core/prepare_step.m	2026-11-17 17:19:10.959861900 +0800
 @@ -1,4 +1,4 @@
 -function [c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d) %#codegen
 +function [c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d,Fat0,Fat16) %#codegen
@@ -298,7 +298,7 @@
      sQuery=min(max(next,W(1,7)),W(end,7));
      Xlocal(j+1)=interp1(W(:,7),W(:,2),sQuery,'linear');
 --- ../../pmpc_core/build_prediction.m	2026-11-15 10:30:14.462777000 +0800
-+++ pmpc_core/build_prediction.m	2026-11-17 16:18:48.942081100 +0800
++++ pmpc_core/build_prediction.m	2026-11-17 17:19:10.976204700 +0800
 @@ -1,7 +1,10 @@
 -function p=build_prediction(c,P,plan) %#codegen
 +function p=build_prediction(c,P,plan,tauIn) %#codegen
@@ -424,7 +424,7 @@
 +    'Ut',repmat(c.zeta(8:10),K,1),'tau_d',tau_d);
  end
 --- ../../pmpc_core/pmpc_preview.m	2026-11-12 12:58:47.518611200 +0800
-+++ pmpc_core/pmpc_preview.m	2026-11-17 12:20:34.196374600 +0800
++++ pmpc_core/pmpc_preview.m	2026-11-17 17:19:10.940065400 +0800
 @@ -12,7 +12,7 @@
  nd=coder.const(numel(state.plan));
  cmpRD_preview=repmat(1000*meas.vd,1,N);
