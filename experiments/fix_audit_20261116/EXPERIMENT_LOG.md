@@ -184,9 +184,18 @@ next = station + m.Vx*dtj;        % Kim 2021 Eq.13：远场粗步必须真正往
 ```
 
 ### 3.5.5 `pmpc_preview.m`（11 行）
-`prepare_step` 的力界入参由 `zeros(4,1)` 改为 `state.damper_prev`；
-`prediction` 结构增加 `tau_d` 字段，使 preview 与 QP 复用同一个 τ
-（B 分支的 `tau_from_state` 设计）。
+实际改动是 **τ 的传递口径**，不是力界入参（`prepare_step` 仍收 `zeros(4,1)`）：
+```matlab
+- p = build_prediction(c, params, state.plan);
++ tauIn = tau_from_state(params.M, state, meas, params);   % 用【上一拍】四角电流状态
++ p = build_prediction(c, params, state.plan, tauIn);      % 同一 tau 交给预测矩阵
++ prediction.tau_d = p.tau_d;
+```
+目的：preview 不需要本拍力界（`preview → state → preview` 无代数环），
+且 preview 与 QP 复用**同一个** τ，口径一致。
+副作用：`prediction` 结构多了 `tau_d` 字段，`pmpc_bus` 的模板同步增加该字段——
+这曾导致 `pmpc_step` 两个分支的 struct 字段数不一致（一个 5 字段、一个 4 字段），
+codegen 无法统一而报 "Fdes 维度"（见 §5）。
 
 ### 3.5.6 未改动的部分
 - `tau_d_effective.m` / `tau_d_lookup.m`：0 行差异
