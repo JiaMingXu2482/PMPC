@@ -290,7 +290,15 @@ Q0=diag(P.M.Q_norm./X_REF.^2);
 % 前 Np1 步 Ts1、其余 Ts2；按 dt/Ts1 加权，再除以均值保持总代价量级
 % 与均匀网格一致，避免 priority_qp 的 w1/w2 自适应公式需要重标定。
 np1=P.M.Np1; if np1<=0 || np1>N, np1=N; end
-wp=repmat(P.M.Ts2/P.M.Ts1,N,1);
+% 与 build_prediction 一致的车速自适应远场步长
+Ts2e=P.M.Ts2;
+if P.M.Ts2_v50>0 && P.M.Ts2_v100>0
+    vkm=3.6*c.v;
+    sl=(P.M.Ts2_v100-P.M.Ts2_v50)/50;
+    Ts2e=P.M.Ts2_v50+sl*(vkm-50);
+    Ts2e=min(max(Ts2e,min(P.M.Ts2_v50,P.M.Ts2_v100)),max(P.M.Ts2_v50,P.M.Ts2_v100));
+end
+wp=repmat(Ts2e/P.M.Ts1,N,1);
 for jj=1:N
     if jj<=np1, wp(jj)=1; end
 end
@@ -307,7 +315,7 @@ for jj=1:K
     if jj==1
         dd=c.duMax;
     else
-        dt= P.M.Ts1; if jj>np1, dt=P.M.Ts2; end
+        dt= P.M.Ts1; if jj>np1, dt=Ts2e; end
         dd=c.duMax*(dt/P.M.Ts_exec);
     end
     if jj>kaf, dd(1)=0; end
@@ -344,7 +352,7 @@ end
 % 控制增量按固定参考尺度归一化；不再使用 c.duMax 作为分母。
 R0=diag(P.M.R_norm./[DFYF_REF;MFX_REF;MD_REF].^2);
 % 连续时间意义下 int||du/dt||^2 dt ~ sum ||du_j||^2 / dt_j
-wc=repmat(P.M.Ts2/P.M.Ts1,K,1);
+wc=repmat(Ts2e/P.M.Ts1,K,1);
 for jj=1:K
     if jj<=np1, wc(jj)=1; end
 end

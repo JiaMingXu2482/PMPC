@@ -310,8 +310,15 @@ Ylocal(1)=interp1(W(:,7),W(:,3),sCurrent,'linear');
 K=-V.m/(2*V.L^2)*(V.lf/V.CarHat-V.lr/V.CafHat);
 % 非均匀网格预瞄（Kim 2021 Eq.13）：前 Np1 步按 Ts1 积分弧长，其余按 Ts2。
 np1=P.M.Np1; if np1<=0||np1>N, np1=N; end
+Ts2r=P.M.Ts2;
+if P.M.Ts2_v50>0 && P.M.Ts2_v100>0
+    vkm=3.6*m.Vx;
+    sl=(P.M.Ts2_v100-P.M.Ts2_v50)/50;
+    Ts2r=P.M.Ts2_v50+sl*(vkm-50);
+    Ts2r=min(max(Ts2r,min(P.M.Ts2_v50,P.M.Ts2_v100)),max(P.M.Ts2_v50,P.M.Ts2_v100));
+end
 for j=1:N
-    dtj=P.M.Ts1; if j>np1, dtj=P.M.Ts2; end
+    dtj=P.M.Ts1; if j>np1, dtj=Ts2r; end
     next=station+m.Vx*dtj;
     sCurrent=min(max(station,W(1,7)),W(end,7));
     sQuery=min(max(next,W(1,7)),W(end,7));

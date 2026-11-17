@@ -53,14 +53,24 @@ B(:,3)=0; B=[B;0,0,1/tau_d]; D=[D;zeros(1,3)];
 Mbig=[A,B,D;zeros(6,13)];
 % ---- 两阶段非均匀网格（Tan 2016 / Kim 2021） ----
 % Ts1 近场细步长，Ts2 远场粗步长，前 Np1 步用 Ts1。参数为标量，向量在此本地构造。
+% 车速自适应远场步长（Kim 2021 time-varying horizon）：
+% 低速用长视界防侧翻，高速压缩视界、把分辨率集中到近场。
+% 端点由两个标量给出，线性插值并夹紧，避免 params 出现向量字段。
+Ts2=M.Ts2;
+if M.Ts2_v50>0 && M.Ts2_v100>0
+    vkm=3.6*c.v;
+    sl=(M.Ts2_v100-M.Ts2_v50)/50;
+    Ts2=M.Ts2_v50+sl*(vkm-50);
+    Ts2=min(max(Ts2,min(M.Ts2_v50,M.Ts2_v100)),max(M.Ts2_v50,M.Ts2_v100));
+end
 E1=expm(Mbig*M.Ts1);
 A1=[E1(1:7,1:7),E1(1:7,8:10);zeros(3,7),eye(3)];
 B1=[E1(1:7,8:10);eye(3)]; D1=[E1(1:7,11:13);zeros(3)];
-uniform=(abs(M.Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12);
+uniform=(abs(Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12);
 if uniform
     A2=A1; B2=B1; D2=D1;
 else
-    E2=expm(Mbig*M.Ts2);
+    E2=expm(Mbig*Ts2);
     A2=[E2(1:7,1:7),E2(1:7,8:10);zeros(3,7),eye(3)];
     B2=[E2(1:7,8:10);eye(3)]; D2=[E2(1:7,11:13);zeros(3)];
     % Kuan 2023 Eq.23：远场释放保持的 Md 命令（第10个增广状态）
@@ -69,7 +79,7 @@ else
     if M.md_far_decay<=0
         decayStep=0;
     else
-        decayStep=M.md_far_decay^(M.Ts2/0.05);
+        decayStep=M.md_far_decay^(Ts2/0.05);
     end
     A2(:,10)=decayStep*A2(:,10);
     if M.Nc_md>0 && M.Nc_md<=M.Np1, B2(:,3)=0; end

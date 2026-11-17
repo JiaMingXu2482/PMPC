@@ -1,6 +1,6 @@
 --- ../../pmpc_core/pmpc_init.m	2026-11-15 11:22:41.553796900 +0800
-+++ pmpc_core/pmpc_init.m	2026-11-17 14:37:37.595949200 +0800
-@@ -25,6 +25,13 @@
++++ pmpc_core/pmpc_init.m	2026-11-17 15:04:12.132160200 +0800
+@@ -25,6 +25,15 @@
  %% 3. 悬架系统响应参数
  M.tau_d = 0.01;                 % 命令到实际 Md 的等效一阶时间常数 [s]
  M.tau_md = 0.1;                 % Md 命令全范围变化时间 [s]
@@ -11,10 +11,12 @@
 +M.Nc_db = 0;               % DB  有效控制步数；0=等于 Nc
 +M.Nc_md = 0;               % CDC 有效控制步数；0=等于 Nc
 +M.md_far_decay = 1.0;      % 远场 Md 保持值衰减：1=ZOH保持，0=远场释放
++M.Ts2_v50 = 0;             % 车速<=50 km/h 时的远场步长（0=禁用自适应，沿用 Ts2）
++M.Ts2_v100 = 0;            % 车速>=100 km/h 时的远场步长（<=0 亦表示禁用）
  M.tau_lead = 0;                 % CDC 时滞补偿的超前时间 [s]，0=不补偿
  % CDC 执行器实现：1=连续（逆模型跟踪 Fdes）；2=SH 开关（按阻尼力/车身速度符号给 0/1.6 A）
  M.cdc_mode = 1;
-@@ -451,7 +458,11 @@
+@@ -451,7 +460,11 @@
  state0 = struct('u_prev',zeros(3,1),'plan',zeros(3*M.Nc,1), ...
      'path_index',1,'sw_prev',0,'brake_prev',zeros(4,1),'damper_prev',zeros(4,1), ...
      'active_main',false(6*M.Nc+12*M.Np+2*(3*M.Nc+5),1), ...
@@ -28,7 +30,7 @@
  %% 11. 测量初始值
  % 测量为 SI 单位，X/Y 为前轴参考点。
 --- ../../pmpc_core/pmpc_step.m	2026-11-14 19:26:27.824038900 +0800
-+++ pmpc_core/pmpc_step.m	2026-11-17 14:54:52.455878100 +0800
++++ pmpc_core/pmpc_step.m	2026-11-17 15:04:12.133164100 +0800
 @@ -1,4 +1,4 @@
 -function [SW,Fdes,Tb,stateNext,Xlocal,Ylocal,logVec] = pmpc_step(meas,Reftraj,params,Flo,Fhi,state,prediction,delta_d) %#codegen
 +function [SW,Fdes,Tb,stateNext,Xlocal,Ylocal,logVec] = pmpc_step(meas,Reftraj,params,Flo,Fhi,state,prediction,delta_d,Fat0,Fat16) %#codegen
@@ -98,7 +100,7 @@
  nd=3*K; n=nd+5;
  % 固定参考尺度（SI，与工况无关），三种控制器共用。
  % 输出给 logVec(26/27) 的两个松弛权重，先显式定成标量，
-@@ -254,12 +285,45 @@
+@@ -254,12 +285,53 @@
  EPS_LTR_REF=0.1; EPS_E_REF=0.1;
  % 状态顺序 Vy/r/phi/p/ey/epsi/Md_actual；控制 delta/Mz/Md。
  X_REF=[VY_REF;R_REF;PHI_REF;P_REF;EY_REF;EPSI_REF;1];
@@ -109,7 +111,15 @@
 +% 前 Np1 步 Ts1、其余 Ts2；按 dt/Ts1 加权，再除以均值保持总代价量级
 +% 与均匀网格一致，避免 priority_qp 的 w1/w2 自适应公式需要重标定。
 +np1=P.M.Np1; if np1<=0 || np1>N, np1=N; end
-+wp=repmat(P.M.Ts2/P.M.Ts1,N,1);
++% 与 build_prediction 一致的车速自适应远场步长
++Ts2e=P.M.Ts2;
++if P.M.Ts2_v50>0 && P.M.Ts2_v100>0
++    vkm=3.6*c.v;
++    sl=(P.M.Ts2_v100-P.M.Ts2_v50)/50;
++    Ts2e=P.M.Ts2_v50+sl*(vkm-50);
++    Ts2e=min(max(Ts2e,min(P.M.Ts2_v50,P.M.Ts2_v100)),max(P.M.Ts2_v50,P.M.Ts2_v100));
++end
++wp=repmat(Ts2e/P.M.Ts1,N,1);
 +for jj=1:N
 +    if jj<=np1, wp(jj)=1; end
 +end
@@ -128,7 +138,7 @@
 +    if jj==1
 +        dd=c.duMax;
 +    else
-+        dt= P.M.Ts1; if jj>np1, dt=P.M.Ts2; end
++        dt= P.M.Ts1; if jj>np1, dt=Ts2e; end
 +        dd=c.duMax*(dt/P.M.Ts_exec);
 +    end
 +    if jj>kaf, dd(1)=0; end
@@ -148,14 +158,14 @@
  % 力界随速度移动时，上一Md命令可能已在首步区间外。
  % 只增加回到首步区间所必需的Md增量额度，不放宽力界或转向/DB速率。
  % R仍使用原c.duMax归一化，下面的修正不减弱平滑惩罚。
-@@ -278,7 +342,20 @@
+@@ -278,7 +350,20 @@
      if reachLo>reachHi, mdFeasible=false; end
  end
  % 控制增量按固定参考尺度归一化；不再使用 c.duMax 作为分母。
 -R=kron(eye(K),diag(P.M.R_norm./[DFYF_REF;MFX_REF;MD_REF].^2));
 +R0=diag(P.M.R_norm./[DFYF_REF;MFX_REF;MD_REF].^2);
 +% 连续时间意义下 int||du/dt||^2 dt ~ sum ||du_j||^2 / dt_j
-+wc=repmat(P.M.Ts2/P.M.Ts1,K,1);
++wc=repmat(Ts2e/P.M.Ts1,K,1);
 +for jj=1:K
 +    if jj<=np1, wc(jj)=1; end
 +end
@@ -170,7 +180,7 @@
  Wb=0;                          % 只有 Proposed 对 DB 激活量定价
  if P.M.controller==3, Wb=P.M.Wb; end
  rho_g=1e-4*Wb;
-@@ -332,11 +409,22 @@
+@@ -332,11 +417,22 @@
      A(r,1:nd)=c.Henv*p.Y(rows,:)/EPS_E_REF;
      A(r,nd+4)=-1;
      b(r)=(c.Genv+c.kapNode(j)*c.gkap-c.Henv*p.y(rows))/EPS_E_REF;
@@ -197,7 +207,7 @@
  
  % 投影已按执行周期对齐的上一拍候选计划，用预测安全余量计算目标优先级权重。
 --- ../../pmpc_core/prepare_step.m	2026-11-15 11:22:41.547170100 +0800
-+++ pmpc_core/prepare_step.m	2026-11-17 12:38:47.231006000 +0800
++++ pmpc_core/prepare_step.m	2026-11-17 15:04:12.133164100 +0800
 @@ -1,4 +1,4 @@
 -function [c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d) %#codegen
 +function [c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d,Fat0,Fat16) %#codegen
@@ -266,21 +276,28 @@
      'Hsh',Hsh,'Gsh',Gsh,'Hr',[Hr;-Hr],'Gr',Gr,'Or',[Or;-Or], ...
      'Henv',Henv,'Genv',Genv,'gkap',[af^2;rear^2;-af^2;-rear^2]/2, ...
      'Xlocal',Xlocal,'Ylocal',Ylocal);
-@@ -282,8 +308,11 @@
+@@ -282,8 +308,18 @@
  Ylocal(1)=interp1(W(:,7),W(:,3),sCurrent,'linear');
  % 恒速预瞄：kap 为预测扰动曲率，kn 为节点曲率；yr 按七状态逐节点堆叠。
  K=-V.m/(2*V.L^2)*(V.lf/V.CarHat-V.lr/V.CafHat);
 +% 非均匀网格预瞄（Kim 2021 Eq.13）：前 Np1 步按 Ts1 积分弧长，其余按 Ts2。
 +np1=P.M.Np1; if np1<=0||np1>N, np1=N; end
++Ts2r=P.M.Ts2;
++if P.M.Ts2_v50>0 && P.M.Ts2_v100>0
++    vkm=3.6*m.Vx;
++    sl=(P.M.Ts2_v100-P.M.Ts2_v50)/50;
++    Ts2r=P.M.Ts2_v50+sl*(vkm-50);
++    Ts2r=min(max(Ts2r,min(P.M.Ts2_v50,P.M.Ts2_v100)),max(P.M.Ts2_v50,P.M.Ts2_v100));
++end
  for j=1:N
 -    next=station+m.Vx*P.M.Ts;
-+    dtj=P.M.Ts1; if j>np1, dtj=P.M.Ts2; end
++    dtj=P.M.Ts1; if j>np1, dtj=Ts2r; end
 +    next=station+m.Vx*dtj;
      sCurrent=min(max(station,W(1,7)),W(end,7));
      sQuery=min(max(next,W(1,7)),W(end,7));
      Xlocal(j+1)=interp1(W(:,7),W(:,2),sQuery,'linear');
 --- ../../pmpc_core/build_prediction.m	2026-11-15 10:30:14.462777000 +0800
-+++ pmpc_core/build_prediction.m	2026-11-17 14:44:16.233428100 +0800
++++ pmpc_core/build_prediction.m	2026-11-17 15:04:12.132160200 +0800
 @@ -1,7 +1,10 @@
 -function p=build_prediction(c,P,plan) %#codegen
 +function p=build_prediction(c,P,plan,tauIn) %#codegen
@@ -293,7 +310,7 @@
  
  N=coder.const(size(c.kap,1)); 
  K=coder.const(numel(plan)/3);
-@@ -34,46 +37,63 @@
+@@ -34,46 +37,73 @@
  % 时变时滞（M.tau_d_mode=2）：由四角压缩速度幅值决定，标定自力阶跃响应
  % 的 t10-90（50/100/200/400 mm/s -> 17/19/22/22 ms）。分段线性、末段饱和。
  % M.tau_d_mode=1（默认）用常数 M.tau_d。
@@ -332,14 +349,24 @@
 +Mbig=[A,B,D;zeros(6,13)];
 +% ---- 两阶段非均匀网格（Tan 2016 / Kim 2021） ----
 +% Ts1 近场细步长，Ts2 远场粗步长，前 Np1 步用 Ts1。参数为标量，向量在此本地构造。
++% 车速自适应远场步长（Kim 2021 time-varying horizon）：
++% 低速用长视界防侧翻，高速压缩视界、把分辨率集中到近场。
++% 端点由两个标量给出，线性插值并夹紧，避免 params 出现向量字段。
++Ts2=M.Ts2;
++if M.Ts2_v50>0 && M.Ts2_v100>0
++    vkm=3.6*c.v;
++    sl=(M.Ts2_v100-M.Ts2_v50)/50;
++    Ts2=M.Ts2_v50+sl*(vkm-50);
++    Ts2=min(max(Ts2,min(M.Ts2_v50,M.Ts2_v100)),max(M.Ts2_v50,M.Ts2_v100));
++end
 +E1=expm(Mbig*M.Ts1);
 +A1=[E1(1:7,1:7),E1(1:7,8:10);zeros(3,7),eye(3)];
 +B1=[E1(1:7,8:10);eye(3)]; D1=[E1(1:7,11:13);zeros(3)];
-+uniform=(abs(M.Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12);
++uniform=(abs(Ts2-M.Ts1)<1e-12) && (abs(M.md_far_decay-1.0)<1e-12);
 +if uniform
 +    A2=A1; B2=B1; D2=D1;
 +else
-+    E2=expm(Mbig*M.Ts2);
++    E2=expm(Mbig*Ts2);
 +    A2=[E2(1:7,1:7),E2(1:7,8:10);zeros(3,7),eye(3)];
 +    B2=[E2(1:7,8:10);eye(3)]; D2=[E2(1:7,11:13);zeros(3)];
 +    % Kuan 2023 Eq.23：远场释放保持的 Md 命令（第10个增广状态）
@@ -348,7 +375,7 @@
 +    if M.md_far_decay<=0
 +        decayStep=0;
 +    else
-+        decayStep=M.md_far_decay^(M.Ts2/0.05);
++        decayStep=M.md_far_decay^(Ts2/0.05);
 +    end
 +    A2(:,10)=decayStep*A2(:,10);
 +    if M.Nc_md>0 && M.Nc_md<=M.Np1, B2(:,3)=0; end
