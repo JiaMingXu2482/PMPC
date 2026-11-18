@@ -305,8 +305,8 @@ for j=1:K
 end
 % 控制增量按固定参考尺度归一化；不再使用 c.duMax 作为分母。
 R=kron(eye(K),diag(P.M.R_norm./[DFYF_REF;MFX_REF;MD_REF].^2));
-Wb=0;                          % 只有 Proposed 对 DB 激活量定价
-if P.M.controller==3, Wb=P.M.Wb; end
+% FAIRNESS FIX: 三者都对 DB 激活量定价，gamma 自由度一致
+Wb=P.M.Wb;
 rho_g=1e-4*Wb;
 % 标准目标为 0.5*z'*H*z+f'*z；小对角项用于数值正定化。
 H=zeros(n); f=zeros(n,1);
@@ -470,7 +470,7 @@ f(nd+(1:4))=[wr;wa;wl;we];
 lbQ=[-duLimit;0;0;0;0;0]; ubQ=[duLimit;Inf;Inf;Inf;Inf;1];
 % gamma_on=false 时把 DB 缩放钉成 1（消融用：验证 gamma 缩放本身有没有贡献）。
 gamma_on = ~(isfield(P.M,'gamma_on') && ~P.M.gamma_on);
-if P.M.controller~=3 || ~gamma_on
+if ~gamma_on
     % MPC/ZENG 不做 DB 激活量缩放，等价于 gamma=1。
     lbQ(end)=1; ubQ(end)=1;
 end

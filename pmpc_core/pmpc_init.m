@@ -177,17 +177,15 @@ switch maneuver
         % MPC 保持原始固定权重 1e4（mu=0.4、75 km/h 以上会失效）；
         % ZENG/Proposed 用 mu=0.4 重整定值 0.2e4。
         M.slack_w = 0.2e4*ones(4,1);
-        if M.controller==1
-            % MPC 基线整定（2026-11-12，减振器力 x3）：松弛权重 1e4 -> 5e4。
-            % 1e4 时 75 km/h 只跑偏 1.62 m（x1 时是 9.07 m，x3 把 MPC 救回来了）；
-            % 5e4 时 75 km/h 达 3.22 m、方向盘饱和 720°，恢复"基线失效"的对照。
-            % 60 km/h 不受影响（约束不激活），70 km/h ey 0.632->0.625 但 SW 220->398。
-            M.slack_w = 5e4*ones(4,1);
-        end
+        % FAIRNESS FIX 2026-11-18: MPC 不再使用 5e4（那组是为"基线失效"对照刻意调弱的），
+        % 统一回到与 ZENG/Proposed 相同的 0.2e4，三者可行域与代价尺度一致。
+        M.slack_w = 0.2e4*ones(4,1);
         if M.controller==2
             M.Q_norm(6) = 10;          % ZENG DLC 整定：epsi 权重 20 -> 10
-            M.rho_I0 = 1.0;            % ZENG DLC 整定：rho 起始阈值 0.7 -> 1.0
+            % FAIRNESS FIX: rho_I0 回到论文原值 0.7（不再用 1.0）
         end
+        % FAIRNESS FIX: Wb 对三者统一，使 gamma 自由度与罚项一致
+        M.Wb = 10;
         if M.controller==3
             M.Q_norm(6) = 10;          % Proposed DLC 整定：epsi 权重 20 -> 10
             M.Wb = 10;                 % Proposed DLC 整定：DB gamma 罚 100 -> 10
@@ -318,17 +316,14 @@ switch maneuver
         M.R_norm  = [0.1; 500; 0.1];
         % 鱼钩无路径权限：道路/侧倾松弛几乎免费，只保留数值正则。
         M.slack_w = [100; 100; 1e4; 1e-3];
-        if M.controller==1
-            % MPC 基线整定（2026-11-12，减振器力 x3）：侧倾权重 20 -> 15，
-            % 使 LTR 刚好到 1.00（贴侧翻边界），作为"基线已尽力"的对照。
-            M.Q_norm(3) = 15;
-        end
+        % FAIRNESS FIX 2026-11-18: 不再把 MPC 的侧倾权重压到 15（那是为"贴侧翻边界"对照），
+        % 与 ZENG/Proposed 统一用 20。
+        % FAIRNESS FIX 2026-11-18: 侧倾权重与 Md 增量权重原为 Proposed 独占整定
+        % （Q_norm(3)=40 vs 20、R_norm(3)=50 vs 0.1），现提到三者共用，
+        % 使"共享权重"一致；C3 专属的自适应上限 w1_max/w2_max 仍留在其机制内。
+        M.Q_norm(3) = 40;
+        M.R_norm(3) = 50;
         if M.controller==3
-            % Proposed 整定（2026-11-12，减振器力 x3）：侧倾权重 20 -> 40，
-            % LTR 从 0.85 降到 0.81，roll 从 5.27 降到 5.10。
-            % 注意：再提高 Q_norm(3) 对 MPC 同等有效（第 28 节），
-            % 这里给 Proposed 更高权重是"各自最优整定"，论文需说明。
-            M.Q_norm(3) = 40;
             % Baseline 的 LTR 松弛权重是 1e4；Proposed 的上限不能低于它，
             % 否则防侧翻优先级反而被削弱。
             M.w2_max = 1e4;
@@ -340,9 +335,7 @@ switch maneuver
             % 若道路松弛沿用 w1（1e4 量级），QP 会把执行器浪费在无法满足的
             % 道路约束上（实测 roll 12.4° -> 9.9°）。
             M.w_env = 1e-3;
-            % Md 增量权重：0.1 时 Md 指令在 3-10 Hz 抖动（>3Hz 能量 14.5%），
-            % 提到 10 后抖动减半（>3Hz 2.5%），roll 反而从 9.83° 降到 6.50°。
-            M.R_norm(3) = 50;
+            % (R_norm(3)=50 已上移为三者共用)
         end
 
         % 直线参考，仅用于 prepare_step 的局部投影；ey/epsi 权重为 0。
