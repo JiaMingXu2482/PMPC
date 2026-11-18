@@ -297,7 +297,19 @@ if P.M.controller==4
     bB   = 0.7426*mu_ - 0.0002;                 % Eq.57 b
     Sb   = 0.8*max(bB,1e-6);                    % 内边界 0.8x
     beta_ = atan2(c.zeta(1), max(c.v,0.5));
-    kap  = min(max(abs(beta_)/Sb - 1, -1), 0);  % kappa in [-1,0)
+    % 修正 2026-11-18：原实现写成 |beta|/Sb - 1（与论文相反）且把值域压到 [-1,0]，
+    % 砍掉了论文 kappa>=0 的稳定区。按 Eq.(57) 两分支重写：
+    %   Si<=S1: kappa = 1 - Si/S1   (中心 1 -> 内边界 0)
+    %   Si>S1 : kappa = (S1-Si)/(S2-S1)  (内边界 0 -> 外边界 -1 -> 更外 < -1 失稳)
+    % Si 用 |beta|（beta_dot 不可直接测量，已知近似），S1=0.8*b, S2=b。
+    Si_  = abs(beta_);
+    S1_  = Sb;  S2_ = max(bB, Sb+1e-6);
+    if Si_ <= S1_
+        kap = 1 - Si_/max(S1_,1e-6);
+    else
+        kap = (S1_ - Si_)/max(S2_ - S1_, 1e-6);
+    end
+    kap  = min(max(kap, -2), 1);
     gam  = 1/(1+exp(-15*(kap+0.5)));            % gamma(kappa)
     eta  = 2.3862*(exp(min(abs(ltr_z),1.5)-0.65) - 1);
     eta  = min(max(eta,0),1);                   % eta(LTR)
@@ -319,7 +331,7 @@ if P.M.controller==4
     Rn(1) = f4 * Rn(1);                         % delta
     Rn(2) = f5 * Rn(2);                         % Delta Mz
     Rn(3) = f6 * Rn(3);                         % Delta Md
-    wl_z  = max(f3,0.1) * P.M.slack_w(3);       % Q_LTR -> wl
+    wl_z  = 0;   % 修正：不再动 LTR 松弛权重（论文 LTR 进代价，不进约束松弛）
 end
 Q=diag(Qn./X_REF.^2);
 Q=kron(eye(N),Q);
@@ -507,10 +519,7 @@ if isfield(P.M,'ced_m2') && P.M.ced_m2
     wa = wl/rho_y;
     we = wl/rho_e;
 end
-% C6: Q_LTR 映射到横摆/LTR 松弛权重 wl（eta 调度，保 0.1 下限）
-if P.M.controller==4 && wl_z>0
-    wl = wl_z;
-end
+% C6: Q_LTR 不再映射到松弛权重（见上）
 f(nd+(1:4))=[wr;wa;wl;we];
 lbQ=[-duLimit;0;0;0;0;0]; ubQ=[duLimit;Inf;Inf;Inf;Inf;1];
 % gamma_on=false 时把 DB 缩放钉成 1（消融用：验证 gamma 缩放本身有没有贡献）。
