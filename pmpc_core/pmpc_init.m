@@ -15,6 +15,7 @@ M.vdyc_max = 1.00;              % 无赤字时保持原箱界
 M.delta_s  = 0.01;              % sigmoid 过渡尺度(窄带, 近似开关)
 M.kappa_m  = 0.85;              % 安全预警裕度系数
 M.cap_min  = 0.30;              % 门控箱界下限(保 QP 可行)；1=等效关闭门控
+M.c6_floor = 1.00;              % C6(Zhao) 缩放因子下限；1=原文, 0.2=修改版 C6-floor
 M.ced_ratio_yaw = 10;           % w_roll : w_yaw
 M.ced_ratio_env = 1000;         % w_roll : w_env
 M.Nc = 5;                       % 控制步数

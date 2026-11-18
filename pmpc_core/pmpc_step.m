@@ -280,7 +280,48 @@ EPS_R_REF=deg2rad(1); EPS_A_REF=deg2rad(1);
 EPS_LTR_REF=0.1; EPS_E_REF=0.1;
 % 状态顺序 Vy/r/phi/p/ey/epsi/Md_actual；控制 delta/Mz/Md。
 X_REF=[VY_REF;R_REF;PHI_REF;P_REF;EY_REF;EPSI_REF;1];
-Q=diag(P.M.Q_norm./X_REF.^2);
+% ---- C6: Zhao-2026 两参数动态调参 (eta(LTR) + gamma(kappa)) ----------------
+% 映射（本框架无 8 维 beta-beta_dot 相位面、无主动悬架 ASS）：
+%   Mx（ASS 侧倾力矩）      -> Md（我们的 CDC 侧倾力矩）
+%   Q_Y,phi 组              -> Q(3)=phi, Q(5)=ey, Q(6)=epsi
+%   Q_phidot,beta 组        -> Q(4)=p, Q(1)=Vy（作 beta 代理）
+%   Q_LTR                   -> LTR 松弛权重 wl
+%   R_delta/R_dMz/R_dMx     -> R_norm(1)/(2)/(3)
+% kappa 用 |beta|/beta_bound（Eq.57 的模长 S 在 beta_dot 很小且不可直接测量时
+% 退化为 |beta|），内边界取 0.8x。
+Qn = P.M.Q_norm(:); Rn = P.M.R_norm(:); wl_z = 0;
+if P.M.controller==4
+    Fz_ = max(c.Fz(:),0); Fzt = sum(Fz_);
+    if Fzt>1e-6, ltr_z = (Fz_(1)+Fz_(2)-Fz_(3)-Fz_(4))/Fzt; else, ltr_z = 0; end
+    mu_  = P.vehicle.mu;
+    bB   = 0.7426*mu_ - 0.0002;                 % Eq.57 b
+    Sb   = 0.8*max(bB,1e-6);                    % 内边界 0.8x
+    beta_ = atan2(c.zeta(1), max(c.v,0.5));
+    kap  = min(max(abs(beta_)/Sb - 1, -1), 0);  % kappa in [-1,0)
+    gam  = 1/(1+exp(-15*(kap+0.5)));            % gamma(kappa)
+    eta  = 2.3862*(exp(min(abs(ltr_z),1.5)-0.65) - 1);
+    eta  = min(max(eta,0),1);                   % eta(LTR)
+    zet  = double(abs(ltr_z) > 0.65);           % zeta(LTR)
+    % C6-floor（修改版，非文献版）：所有缩放因子设下限 c6_floor，避免权重退化到 0。
+    % c6_floor=1 时即 Zhao 原文（无下限）。
+    fl = 1.0; if isfield(P.M,'c6_floor') && isfinite(P.M.c6_floor), fl = P.M.c6_floor; end
+    f1 = max((1-eta)*gam,     fl);              % Q_Y,phi 组
+    f2 = max((1-eta)*(1-gam), fl);              % Q_phidot,beta 组
+    f3 = max(eta,             fl);              % Q_LTR
+    f4 = max(gam,             fl);              % R_delta
+    f5 = max(1-gam,           fl);              % R_Mz
+    f6 = max(zet,             fl);              % R_Md
+    Qn(3) = f1 * Qn(3);                         % phi
+    Qn(5) = f1 * Qn(5);                         % ey
+    Qn(6) = f1 * Qn(6);                         % epsi
+    Qn(4) = f2 * Qn(4);                         % p
+    Qn(1) = f2 * Qn(1);                         % Vy (beta 代理)
+    Rn(1) = f4 * Rn(1);                         % delta
+    Rn(2) = f5 * Rn(2);                         % Delta Mz
+    Rn(3) = f6 * Rn(3);                         % Delta Md
+    wl_z  = max(f3,0.1) * P.M.slack_w(3);       % Q_LTR -> wl
+end
+Q=diag(Qn./X_REF.^2);
 Q=kron(eye(N),Q);
 % 第一项是本拍下发的增量（10 ms）；其后是预测节点间增量（100 ms）。
 % 同一组物理变化率分别按各自时间间隔换算，并统一用于约束与候选计划。
@@ -304,7 +345,7 @@ for j=1:K
     if reachLo>reachHi, mdFeasible=false; end
 end
 % 控制增量按固定参考尺度归一化；不再使用 c.duMax 作为分母。
-R=kron(eye(K),diag(P.M.R_norm./[DFYF_REF;MFX_REF;MD_REF].^2));
+R=kron(eye(K),diag(Rn./[DFYF_REF;MFX_REF;MD_REF].^2));
 % FAIRNESS FIX: 三者都对 DB 激活量定价，gamma 自由度一致
 Wb=P.M.Wb;
 rho_g=1e-4*Wb;
@@ -465,6 +506,10 @@ if isfield(P.M,'ced_m2') && P.M.ced_m2
     wr = wl/rho_y;      % 直接赋比例，而非夹紧（原自适应比值仅 4.2，夹紧不触发）
     wa = wl/rho_y;
     we = wl/rho_e;
+end
+% C6: Q_LTR 映射到横摆/LTR 松弛权重 wl（eta 调度，保 0.1 下限）
+if P.M.controller==4 && wl_z>0
+    wl = wl_z;
 end
 f(nd+(1:4))=[wr;wa;wl;we];
 lbQ=[-duLimit;0;0;0;0;0]; ubQ=[duLimit;Inf;Inf;Inf;Inf;1];

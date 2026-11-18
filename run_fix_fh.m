@@ -217,7 +217,7 @@ P.M.preview_L     = cfg.preview_L;
 P.M.preview_alpha = cfg.preview_alpha;
 for f = {'tau_d','preview_L','preview_alpha','tau_lead','cdc_mode','tau_d_mode', ...
          'w1_max','w2_max','margin_mode','tau_d_mode','tau_lead_eff','R_norm','Q_norm','slack_w','w_env','Wb', ...
-         'afs_on','mz_on','ced_m2','ced_ratio_yaw','ced_ratio_env','vdyc_min','vdyc_max','delta_s','kappa_m','cap_min','w_prev_alloc','env_lut','w_dz','gamma_CDC','tau_md','Nc_Md','Ts1','Ts2','Ts2_v50','Ts2_v100','C_phi_far','md_cap_scale','Np1','Nc_af','Nc_db','Nc_md','md_far_decay'}
+         'afs_on','mz_on','ced_m2','ced_ratio_yaw','ced_ratio_env','vdyc_min','vdyc_max','delta_s','kappa_m','cap_min','c6_floor','w_prev_alloc','env_lut','w_dz','gamma_CDC','tau_md','Nc_Md','Ts1','Ts2','Ts2_v50','Ts2_v100','C_phi_far','md_cap_scale','Np1','Nc_af','Nc_db','Nc_md','md_far_decay'}
     if isfield(opts,f{1}), P.M.(f{1}) = opts.(f{1}); end
 end
 
