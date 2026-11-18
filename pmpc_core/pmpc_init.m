@@ -9,6 +9,14 @@ function [params, Reftraj, state0, meas0] = pmpc_init(maneuver_override, control
 %% 1. MPC预测模型参数
 M.Ts = 0.1;                     % 预测步长 [s]
 M.Np = 10;                      % 预测步数
+M.ced_m2 = 0;                   % 1=CED 机制二(三级严格解耦), 0=原自适应
+M.vdyc_min = 0.10;              % 能力赤字门控下 DYC 箱界下限(比例)
+M.vdyc_max = 1.00;              % 无赤字时保持原箱界
+M.delta_s  = 0.01;              % sigmoid 过渡尺度(窄带, 近似开关)
+M.kappa_m  = 0.85;              % 安全预警裕度系数
+M.cap_min  = 0.30;              % 门控箱界下限(保 QP 可行)；1=等效关闭门控
+M.ced_ratio_yaw = 10;           % w_roll : w_yaw
+M.ced_ratio_env = 1000;         % w_roll : w_env
 M.Nc = 5;                       % 控制步数
 M.Ts_exec = 0.01;               % 执行周期
 

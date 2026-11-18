@@ -110,6 +110,32 @@ if nargin>=7
 else
     p=build_prediction(c,params,state.plan);
 end
+% --- CED-PMPC M2(b,c): capability-deficit gate on DYC ----------------------
+% 用【无 DYC】的同一组计划评估高优先级(LTR)是否赤字；赤字大则连续缩小
+% DYC 的可用箱界（v_DYC 小），迫使控制器更依赖 CDC/AFS。
+if isfield(params.M,'ced_m2') && params.M.ced_m2
+    Kd = coder.const(numel(state.plan)/3);
+    u0 = state.plan;
+    u0(2:3:end) = 0;                       % 关掉差动制动
+    ddef = -1e3;
+    for jj = 1:Np
+        rows=(jj-1)*7+(1:7);
+        ur=(min(jj,Kd)-1)*3+(1:3);
+        l0 = c.Hr(1,:)*(p.y(rows)+p.Y(rows,:)*u0) + ...
+             c.Or(1,:)*(p.Ut(ur)+p.AI(ur,:)*u0);
+        ddef = max(ddef, (abs(l0) - params.M.kappa_m*0.8)/0.8);
+    end
+    % 窄带开关：ddef>0(有赤字) -> capscale->1 全开；ddef<0 -> 收到 cap_min
+    sig = 1/(1+exp(-ddef/params.M.delta_s));
+    cmn = 0.0;
+    if isfield(params.M,'cap_min') && isfinite(params.M.cap_min), cmn = params.M.cap_min; end
+    capscale = cmn + (1-cmn)*sig;
+    % 极性：v_DYC 高(无赤字) -> 收紧 DBC（不用侵入性制动）
+    %       v_DYC 低(有赤字) -> 箱界全开（解锁 DBC）
+    capscale = min(max(capscale,0),1);
+    c.umax(2) = c.umax(2)*capscale;
+    c.umin(2) = c.umin(2)*capscale;
+end
 % 3. 构造目标函数和约束，并生成符合条件时可回退使用的候选计划。
 [q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,params,state);
 % 4. 先使用逐步预瞄界；已知Md区间不相容时直接跳过该QP。
@@ -427,6 +453,18 @@ else
         % 之前把 rho 也乘到 w_alpha 和 w_LTR 上是本项目的扩展，无文献依据）。
         wr=wr*rho_z;
     end
+end
+% --- CED-PMPC M2(a): strict three-tier separation -------------------------
+% 原实现里三个松弛权重各自按自身余量自适应，相对大小不受约束。
+% 这里把它们锚到 LTR 这一级：w_roll = wl，w_yaw >= wl/rho_y，w_env <= wl/rho_e，
+% 从而保证 生存安全 >> 操纵稳定 >> 轨迹包络 的精确罚序。
+if isfield(P.M,'ced_m2') && P.M.ced_m2
+    rho_y = P.M.ced_ratio_yaw;
+    rho_e = P.M.ced_ratio_env;
+    if wl < 1, wl = 1; end
+    wr = wl/rho_y;      % 直接赋比例，而非夹紧（原自适应比值仅 4.2，夹紧不触发）
+    wa = wl/rho_y;
+    we = wl/rho_e;
 end
 f(nd+(1:4))=[wr;wa;wl;we];
 lbQ=[-duLimit;0;0;0;0;0]; ubQ=[duLimit;Inf;Inf;Inf;Inf;1];
