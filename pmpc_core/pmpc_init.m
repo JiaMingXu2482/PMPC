@@ -132,6 +132,8 @@ M.steer_ext = false;
 
 % 控制器：1=MPC（固定权重），2=ZENG 2025（稳定性权重调度），3=Proposed（余量分层松弛）
 M.controller = 1;               % 默认 MPC；Proposed 需显式传 3
+M.tti_on = false;               % Step 5：TTI 风险驱动 R_Mz
+M.kappa = 1;                    % R_Mz = R_Mz0*10^(-kappa*eta)
 if nargin>=2 && ~isempty(controller_override)
     M.controller = controller_override;
 end
@@ -440,6 +442,7 @@ TireR = TireF;                   % 前后轴采用相同基础轮胎标定
 TireR.cq = cq0 * 1.044;
 
 %% 9. 参数结构体
+M.R_Mz0 = M.R_norm(2);          % 各工况基线 R_Mz（DLC 200 / FH 500）
 params = struct('M',M,'vehicle',V,'road',Road, ...
                 'tireF',TireF,'tireR',TireR);
 

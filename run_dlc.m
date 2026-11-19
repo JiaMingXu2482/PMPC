@@ -27,6 +27,24 @@ end
 if ~isfield(opts,'prefix')
     opts.prefix = sprintf('dlc_c%d_%g', ctrl, speed);
 end
+allowed = {'outdir','prefix','stopTime','tstop','sstop','horizon', ...
+    'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb','w1_max','w2_max', ...
+    'margin_mode','tau_d_mode','tau_lead_eff','w_fixed','tau_d','tau_lead', ...
+    'gamma_on','cdc_mode','dualres','tti_on','lag_only','kappa'};
+fn = fieldnames(opts);
+for k = 1:numel(fn)
+    if ~ismember(fn{k}, allowed)
+        error('run_dlc: 未知 opts 字段 ''%s''', fn{k});
+    end
+end
+if isfield(opts,'dualres') && logical(opts.dualres)
+    error('run_dlc: Step 4 已归档，本轮 1x2 仅支持 dualres=false');
+end
+if isfield(opts,'lag_only') && logical(opts.lag_only)
+    error('run_dlc: Step 4 已归档，本轮 1x2 仅支持 lag_only=false');
+end
+tti_on = isfield(opts,'tti_on') && logical(opts.tti_on);
+kappa = 1; if isfield(opts,'kappa') && isfinite(opts.kappa), kappa = opts.kappa; end
 
 simfile = fullfile(root,'simfile_dlc.sim');
 assert(isfile(simfile), '缺少 simfile_dlc.sim：%s', simfile);
@@ -103,6 +121,8 @@ for f = {'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb', ...
          'gamma_on','cdc_mode'}
     if isfield(opts,f{1}), P.M.(f{1}) = opts.(f{1}); end
 end
+P.M.tti_on = tti_on;
+P.M.kappa = kappa;
 
 assignin('base','params',P);
 assignin('base','Reftraj',R);

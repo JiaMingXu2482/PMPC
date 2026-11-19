@@ -19,8 +19,8 @@ mu = min(max(mu, 0.05), 1.2);
 
 Fz_f = V.m * V.g * V.lr / V.L;
 Fz_r = V.m * V.g * V.lf / V.L;
-a_r_lim = atan(3 * mu * Fz_r / max(abs(V.CarHat), 1));
-r_lim   = mu * V.g / Vx;
+a_r_lim = 0.85 * atan(3 * mu * Fz_r / max(abs(V.CarHat), 1));
+r_lim   = 0.85 * mu * V.g / Vx;
 kap     = 2 / (V.m * V.g * V.tf);
 
 alpha_r0 = beta - V.lr * r / Vx;

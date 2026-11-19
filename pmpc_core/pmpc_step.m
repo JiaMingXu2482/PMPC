@@ -290,6 +290,14 @@ X_REF=[VY_REF;R_REF;PHI_REF;P_REF;EY_REF;EPSI_REF;1];
 % kappa 用 |beta|/beta_bound（Eq.57 的模长 S 在 beta_dot 很小且不可直接测量时
 % 退化为 |beta|），内边界取 0.8x。
 Qn = P.M.Q_norm(:); Rn = P.M.R_norm(:); wl_z = 0;
+if isfield(P.M,'tti_on') && P.M.tti_on
+    beta_t = atan2(c.zeta(1), max(c.v,0.5));
+    [~,~,~,eta_t,~,~] = tti_eval(beta_t,c.zeta(2),c.zeta(3),c.zeta(4), ...
+        c.v,c.delta,c.delta_dot,P.vehicle.mu,c.zeta(7),P);
+    kap_tti = 1;
+    if isfield(P.M,'kappa') && isfinite(P.M.kappa), kap_tti = P.M.kappa; end
+    Rn(2) = P.M.R_Mz0 * 10^(-kap_tti*eta_t);
+end
 if P.M.controller==4
     Fz_ = max(c.Fz(:),0); Fzt = sum(Fz_);
     if Fzt>1e-6, ltr_z = (Fz_(1)+Fz_(2)-Fz_(3)-Fz_(4))/Fzt; else, ltr_z = 0; end

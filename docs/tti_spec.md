@@ -35,6 +35,11 @@ open-loop (no AFS/Mz feedback):
 
 `delta(t) = delta + delta_dot * t`, `dt = 0.01 s`, `T_max = 1.0 s`.
 
+> **v11 Step-5 closed-loop note:** the online TTI uses `delta_dot = 0`
+> (current steering hold) to cut AFS self-excitation. The Step-2/3 offline
+> prototype used the measured steering gradient; both use the same envelope
+> and `k_alpha = k_r = 0.85`.
+
 2-DOF dynamics (constant Vx):
 
 ```text

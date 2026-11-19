@@ -49,6 +49,26 @@ if ~isfield(opts,'tau_cdc'),   opts.tau_cdc = 0.001; end
 if ~isfield(opts,'rebuild'),   opts.rebuild = false; end
 mdl = opts.model;
 if ~isfield(opts,'verbose'),   opts.verbose = true;  end
+allowed = {'stopTime','vtarget','outdir','prefix','cargo','steer_prep', ...
+    'cdc_mode','model','tau_cdc','rebuild','verbose','mu','h_pl','x0', ...
+    'steer_rate','horizon','tau_d','preview_L','preview_alpha','tau_lead', ...
+    'w1_max','w2_max','margin_mode','tau_d_mode','tau_lead_eff','R_norm', ...
+    'Q_norm','slack_w','w_env','Wb','afs_on','mz_on','w_prev_alloc', ...
+    'dualres','tti_on','lag_only','kappa'};
+fn = fieldnames(opts);
+for k = 1:numel(fn)
+    if ~ismember(fn{k}, allowed)
+        error('run_fishhook: 未知 opts 字段 ''%s''', fn{k});
+    end
+end
+if isfield(opts,'dualres') && logical(opts.dualres)
+    error('run_fishhook: Step 4 已归档，本轮 1x2 仅支持 dualres=false');
+end
+if isfield(opts,'lag_only') && logical(opts.lag_only)
+    error('run_fishhook: Step 4 已归档，本轮 1x2 仅支持 lag_only=false');
+end
+tti_on = isfield(opts,'tti_on') && logical(opts.tti_on);
+kappa = 1; if isfield(opts,'kappa') && isfinite(opts.kappa), kappa = opts.kappa; end
 
 variant = lower(variant);
 switch variant
@@ -208,6 +228,8 @@ for f = {'tau_d','preview_L','preview_alpha','tau_lead','cdc_mode', ...
          'afs_on','mz_on','w_prev_alloc'}
     if isfield(opts,f{1}), P.M.(f{1}) = opts.(f{1}); end
 end
+P.M.tti_on = tti_on;
+P.M.kappa = kappa;
 
 assignin('base','params',P);
 assignin('base','Reftraj',R);
