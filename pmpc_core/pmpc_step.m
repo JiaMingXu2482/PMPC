@@ -293,7 +293,7 @@ Qn = P.M.Q_norm(:); Rn = P.M.R_norm(:); wl_z = 0;
 if isfield(P.M,'tti_on') && P.M.tti_on
     beta_t = atan2(c.zeta(1), max(c.v,0.5));
     [~,~,~,eta_t,~,~] = tti_eval(beta_t,c.zeta(2),c.zeta(3),c.zeta(4), ...
-        c.v,c.delta,c.delta_dot,P.vehicle.mu,c.zeta(7),P);
+        c.v,c.delta,P.vehicle.mu,c.zeta(7),P);
     kap_tti = 1;
     if isfield(P.M,'kappa') && isfinite(P.M.kappa), kap_tti = P.M.kappa; end
     Rn(2) = P.M.R_Mz0 * 10^(-kap_tti*eta_t);
@@ -328,9 +328,9 @@ if P.M.controller==4
     f1 = max((1-eta)*gam,     fl);              % Q_Y,phi 组
     f2 = max((1-eta)*(1-gam), fl);              % Q_phidot,beta 组
     f3 = max(eta,             fl);              % Q_LTR
-    f4 = max(gam,             fl);              % R_delta
-    f5 = max(1-gam,           fl);              % R_Mz
-    f6 = max(zet,             fl);              % R_Md
+    f4 = max(1-gam,           fl);              % R_delta
+    f5 = max(gam,             fl);              % R_Mz
+    f6 = max(1-zet,           fl);              % R_Md
     Qn(3) = f1 * Qn(3);                         % phi
     Qn(5) = f1 * Qn(5);                         % ey
     Qn(6) = f1 * Qn(6);                         % epsi
