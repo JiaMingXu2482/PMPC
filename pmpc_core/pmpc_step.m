@@ -292,8 +292,10 @@ X_REF=[VY_REF;R_REF;PHI_REF;P_REF;EY_REF;EPSI_REF;1];
 Qn = P.M.Q_norm(:); Rn = P.M.R_norm(:); wl_z = 0;
 if isfield(P.M,'tti_on') && P.M.tti_on
     beta_t = atan2(c.zeta(1), max(c.v,0.5));
+    sm_t = 0; if isfield(P.M,'tti_smooth') && isfinite(P.M.tti_smooth), sm_t = double(P.M.tti_smooth); end
+    tau_t = 0.20; if isfield(P.M,'tti_tau') && isfinite(P.M.tti_tau), tau_t = P.M.tti_tau; end
     [~,~,~,eta_t,~,rho0_t] = tti_eval(beta_t,c.zeta(2),c.zeta(3),c.zeta(4), ...
-        c.v,c.delta,P.vehicle.mu,c.zeta(7),P,c,0.40);
+        c.v,c.delta,P.vehicle.mu,c.zeta(7),P,sm_t,tau_t,1.0);
     kap_tti = 1;
     if isfield(P.M,'kappa') && isfinite(P.M.kappa), kap_tti = P.M.kappa; end
     if isfield(P.M,'tti_static') && P.M.tti_static

@@ -1,52 +1,87 @@
-function [TTI,TTI_yaw,TTI_roll,eta,eta_yaw,rho0] = tti_eval(beta,r,phi,p,Vx,delta,mu,s,P,c,T_horizon) %#codegen
-%TTI_EVAL  v25 unbraked secant TTI: parallelogram yaw envelope + roll LTR.
-%   Yaw: |r|>=0.85*mu*g/Vx OR |alpha_r|>=0.85*atan(tsl_r); roll: |LTR|>=0.80.
-%   6x6 expm, dt=0.02 s; online T_horizon=0.40 s, offline up to 1.0 s.
-%   eta uses T_th=0.40, T_min=0.10; rho0 is the current static envelope ratio.
-DT=0.02; NMAX=50; T_TH=0.40; T_MIN=0.10; LTR_LIM=0.80; KR=.85; KAP_R=.85;
-if nargin<11||isempty(T_horizon), T_horizon=T_TH; end
-T_horizon=min(max(T_horizon,T_TH),1.0); NSTEP=ceil(T_horizon/DT);
-V=P.vehicle; Vx=max(abs(Vx),1.0); mu=min(max(mu,0.05),1.2);
-delta_t=c.delta; Csf=c.Csf; Csr=c.Csr; cd=cos(delta_t); tau=max(P.M.tau_d,1e-4);
-A=[(Csf*cd+Csr)/(V.m*Vx),(Csf*V.lf*cd-Csr*V.lr)/(V.m*Vx)-Vx,0,0,0; ...
-   (V.lf*Csf*cd-V.lr*Csr)/(V.Iz*Vx),(V.lf^2*Csf*cd+V.lr^2*Csr)/(V.Iz*Vx),0,0,0; ...
-   0,0,0,1,0; ...
-   V.ms*V.h_S2R*(Csf*cd+Csr)/(V.m*V.Ix*Vx),V.ms*V.h_S2R*(Csf*V.lf*cd-Csr*V.lr)/(V.m*V.Ix*Vx), ...
-   (V.ms*V.g*V.h_S2R-V.Kt)/V.Ix,0,-1/V.Ix; ...
-   0,0,0,0,-1/tau];
-B=[-Csf*cd/V.m,0;-V.lf*Csf*cd/V.Iz,0;0,0; ...
-   -V.ms*V.h_S2R*Csf*cd/(V.m*V.Ix),0;0,1/tau];
-u=[delta_t;c.zeta(10)]; E=expm([A,B*u;zeros(1,6)]*DT);
-x=[Vx*tan(beta);r;phi;p;s];
-k_ltr=2/(V.m*V.g*V.tf); kg=V.m*V.h_TL-V.ms*V.h_S2R;
-ayc=[(Csf*cd+Csr)/(V.m*Vx),(Csf*V.lf*cd-Csr*V.lr)/(V.m*Vx),0,0];
-Hr=k_ltr*(kg*[ayc 0]+[0 0 V.Kt 0 1]); Or=k_ltr*kg*(-Csf*cd/V.m);
-rlim=.85*mu*V.g/Vx; arlim=KR*atan(c.tsl_r);
-Fz=max(c.Fz(:),1); LTRm=(Fz(1)+Fz(2)-Fz(3)-Fz(4))/sum(Fz);
-af=(x(1)+V.lf*x(2))/Vx-delta_t; ar=(x(1)-V.lr*x(2))/Vx;
-ltr=Hr*x+Or*delta_t;
-rho0=max(max(abs(r)/max(rlim,1e-9),abs(ar)/max(arlim,1e-9)),abs(LTRm)/LTR_LIM);
-TTI_yaw=T_TH; TTI_roll=T_TH; rp=abs(r); ap=abs(ar); lp=abs(ltr);
-if rp>=rlim || ap>=arlim, TTI_yaw=0; end
-if lp>=LTR_LIM, TTI_roll=0; end
+function [TTI,TTI_yaw,TTI_roll,eta,eta_yaw,rho0] = tti_eval(beta,r,phi,p,Vx,delta,mu,s,P,tti_smooth,tti_tau,T_horizon) %#codegen
+%TTI_EVAL  v26 single-loop 4-state nonlinear Fiala TTI (v12 dynamics).
+%   tti_smooth=0: v12 discrete first-crossing and linear [0.10,0.40] eta.
+%   tti_smooth=1: sub-step linear crossing + exp(-0.5*(TTI/tau)^2).
+%   tti_smooth=2: sub-step linear crossing + exp(-(TTI/tau)^2).
+%   delta_dot=0, frozen Md=s, static axle loads. rho0 is the v12 static envelope.
+DT=0.01; NMAX=100; T_TH=0.40; T_MIN=0.10;
+if nargin<13||isempty(T_horizon), T_horizon=1.0; end
+T_horizon=min(max(T_horizon,DT),1.0);
+V=P.vehicle; Vx=max(abs(Vx),1.0);
+mu=min(max(mu,0.05),1.2);
+Fz_f=V.m*V.g*V.lr/V.L; Fz_r=V.m*V.g*V.lf/V.L;
+ar_lim=.85*atan(3*mu*Fz_r/max(abs(V.CarHat),1));
+r_lim=.85*mu*V.g/Vx;
+kap=2/(V.m*V.g*V.tf);
+alpha_r0=beta-V.lr*r/Vx;
+rho0=max(abs(alpha_r0)/max(ar_lim,1e-9),abs(r)/max(r_lim,1e-9));
+d=min(max(delta,-.60),.60);
+ay0=lat_accel(beta,r,d,Vx,mu,V,Fz_f,Fz_r);
+LTR0=kap*((V.m*V.h_TL-V.ms*V.h_S2R)*ay0+V.Kt*phi+s);
+yaw_prev=max(abs(alpha_r0)/max(ar_lim,1e-9),abs(r)/max(r_lim,1e-9));
+roll_prev=abs(LTR0)/0.80;
+TTI_yaw=T_horizon; TTI_roll=T_horizon;
+if yaw_prev>=1, TTI_yaw=0; end
+if roll_prev>=1, TTI_roll=0; end
+b=beta; rr=r; ph=phi; pp=p;
 for k=1:NMAX
-    if k>NSTEP && TTI_yaw<T_TH && TTI_roll<T_TH, break; end
-    if k>NSTEP, break; end
-    if TTI_yaw<T_TH && TTI_roll<T_TH, break; end
-    z=E*[x;1]; x=z(1:5); t=k*DT;
-    ltr=Hr*x+Or*delta_t; ar=(x(1)-V.lr*x(2))/Vx; rv=abs(x(2)); av=abs(ar); lv=abs(ltr);
-    if TTI_yaw>=T_TH
-        ty=T_TH;
-        if rp<rlim && rv>=rlim, ty=min(ty,t-DT*(rv-rlim)/max(rv-rp,1e-12)); end
-        if ap<arlim && av>=arlim, ty=min(ty,t-DT*(av-arlim)/max(av-ap,1e-12)); end
-        if ty<T_TH, TTI_yaw=ty; end
+    t=k*DT;
+    if t>T_horizon+1e-12, break; end
+    if TTI_yaw<T_horizon && TTI_roll<T_horizon, break; end
+    af=b+V.lf*rr/Vx-d; ar=b-V.lr*rr/Vx;
+    Fyf=fiala(af,abs(V.CafHat),mu,Fz_f); Fyr=fiala(ar,abs(V.CarHat),mu,Fz_r);
+    ay=(Fyf*cos(d)+Fyr)/V.m;
+    p_dot=((V.ms*V.g*V.h_S2R-V.Kt)*ph+V.ms*V.h_S2R*ay-s)/V.Ix;
+    ph=ph+DT*pp; pp=pp+DT*p_dot;
+    dVy=ay-Vx*rr;
+    b=b+DT*(dVy/Vx);
+    rr=rr+DT*((V.lf*Fyf*cos(d)-V.lr*Fyr)/V.Iz);
+    ar=b-V.lr*rr/Vx;
+    yaw_new=max(abs(ar)/max(ar_lim,1e-9),abs(rr)/max(r_lim,1e-9));
+    LTR=kap*((V.m*V.h_TL-V.ms*V.h_S2R)*ay+V.Kt*ph+s);
+    roll_new=abs(LTR)/0.80;
+    if TTI_yaw>=T_horizon && yaw_new>=1
+        if tti_smooth==0
+            TTI_yaw=t;
+        else
+            f=(1-yaw_prev)/max(yaw_new-yaw_prev,1e-12);
+            TTI_yaw=(k-1+f)*DT;
+        end
     end
-    if TTI_roll>=T_TH && lp<LTR_LIM && lv>=LTR_LIM
-        TTI_roll=t-DT*(lv-LTR_LIM)/max(lv-lp,1e-12);
+    if TTI_roll>=T_horizon && roll_new>=1
+        if tti_smooth==0
+            TTI_roll=t;
+        else
+            f=(1-roll_prev)/max(roll_new-roll_prev,1e-12);
+            TTI_roll=(k-1+f)*DT;
+        end
     end
-    rp=rv; ap=av; lp=lv;
+    yaw_prev=yaw_new; roll_prev=roll_new;
 end
 TTI=min(TTI_yaw,TTI_roll);
-eta=min(max((T_TH-TTI)/(T_TH-T_MIN),0),1);
-eta_yaw=min(max((T_TH-TTI_yaw)/(T_TH-T_MIN),0),1);
+if tti_smooth==0
+    eta=min(max((T_TH-TTI)/(T_TH-T_MIN),0),1);
+    eta_yaw=min(max((T_TH-TTI_yaw)/(T_TH-T_MIN),0),1);
+else
+    tau=max(tti_tau,1e-3);
+    if tti_smooth==1
+        eta=exp(-0.5*(TTI/tau)^2); eta_yaw=exp(-0.5*(TTI_yaw/tau)^2);
+    else
+        eta=exp(-(TTI/tau)^2); eta_yaw=exp(-(TTI_yaw/tau)^2);
+    end
+end
+end
+function ay=lat_accel(beta,r,delta,Vx,mu,V,Fz_f,Fz_r)
+af=beta+V.lf*r/Vx-delta; ar=beta-V.lr*r/Vx;
+Fyf=fiala(af,abs(V.CafHat),mu,Fz_f); Fyr=fiala(ar,abs(V.CarHat),mu,Fz_r);
+ay=(Fyf*cos(delta)+Fyr)/V.m;
+end
+function Fy=fiala(alpha,C,mu,Fz)
+a=min(max(alpha,-1.45),1.45); t=tan(a);
+C=max(abs(C),1); Fz=max(Fz,1); mu=max(mu,1e-3); tsl=3*mu*Fz/C;
+if abs(t)<tsl
+    Fy=-C*t+(C^2/(3*mu*Fz))*t*abs(t)-(C^3/(27*(mu*Fz)^2))*t^3;
+else
+    Fy=-sign(t)*mu*Fz;
+end
 end
