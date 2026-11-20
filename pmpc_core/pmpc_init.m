@@ -134,6 +134,7 @@ M.steer_ext = false;
 M.controller = 1;               % 默认 MPC；Proposed 需显式传 3
 M.tti_on = false;               % Step 5：TTI 风险驱动 R_Mz
 M.kappa = 1;                    % R_Mz = R_Mz0*10^(-kappa*eta)
+M.tti_static = false;           % v25 C2-Static: eta from rho0, not TTI
 if nargin>=2 && ~isempty(controller_override)
     M.controller = controller_override;
 end

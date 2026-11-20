@@ -292,11 +292,16 @@ X_REF=[VY_REF;R_REF;PHI_REF;P_REF;EY_REF;EPSI_REF;1];
 Qn = P.M.Q_norm(:); Rn = P.M.R_norm(:); wl_z = 0;
 if isfield(P.M,'tti_on') && P.M.tti_on
     beta_t = atan2(c.zeta(1), max(c.v,0.5));
-    [~,~,~,eta_t,~,~] = tti_eval(beta_t,c.zeta(2),c.zeta(3),c.zeta(4), ...
-        c.v,c.delta,P.vehicle.mu,c.zeta(7),P);
+    [~,~,~,eta_t,~,rho0_t] = tti_eval(beta_t,c.zeta(2),c.zeta(3),c.zeta(4), ...
+        c.v,c.delta,P.vehicle.mu,c.zeta(7),P,c,0.40);
     kap_tti = 1;
     if isfield(P.M,'kappa') && isfinite(P.M.kappa), kap_tti = P.M.kappa; end
-    Rn(2) = P.M.R_Mz0 * 10^(-kap_tti*eta_t);
+    if isfield(P.M,'tti_static') && P.M.tti_static
+        eta_s = min(max((rho0_t - 0.70)/0.30,0),1);
+        Rn(2) = Rn(2) * 10^(-kap_tti*eta_s);
+    else
+        Rn(2) = Rn(2) * 10^(-kap_tti*eta_t);
+    end
 end
 if P.M.controller==4
     Fz_ = max(c.Fz(:),0); Fzt = sum(Fz_);

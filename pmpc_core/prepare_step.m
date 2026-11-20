@@ -44,6 +44,9 @@ xr=sum(Fz([2,4]).*xi([2,4]))/sum(Fz([2,4]));
 Ff=xf*Ff;           Fr=xr*Fr; 
 Cf=-max(abs(xf*Cf),0.032*abs(V.CafHat));
 Cr=-max(abs(xr*Cr),0.032*abs(V.CarHat));
+% v25: counterfactual unbraked secant (xf=xr=1) for TTI / C2-Static.
+Csf=tire_secant_unbraked(params.tireF,alpha(1),sum(Fz([1,3])));
+[Csr,tsl_r]=tire_secant_unbraked(params.tireR,alpha(2),sum(Fz([2,4])));
 
 % 轮胎切线偏置：Fy ≈ C*alpha + offset。
 % 预测模型的控制量是 Delta delta，因此把驾驶员项 -Cf*delta_d 并入
@@ -229,6 +232,7 @@ tauDomV = tauCorners(tauDom);
 delta_dot = 0;
 c=struct('zeta',zeta,'ey',ey,'Cf',Cf,'Cr',Cr,'offset',offsetPred,'v',vx,'delta',delta, ...
     'delta_dot',delta_dot,'Fyf',sum(Fy([1,3])), ...
+    'Csf',Csf,'Csr',Csr,'tsl_r',tsl_r, ...
     'delta_d',delta_d,'kap',kap,'kapNode',kapNode,'yr',yr,'Fz',Fz,'Fd',Fd,'Flo',lo,'Fhi',hi, ...
     'vd',meas.vd(:), ...
     'brakeMax',brakeMax,'umin',umin,'umax',umax,'duMax',duMax, ...
@@ -316,4 +320,22 @@ else
     F=-C*t+C^2/(3*peak)*abs(t)*t-C^3/(27*peak^2)*t^3;
     C=(-C+2*C^2/(3*peak)*abs(t)-C^3/(9*peak^2)*t^2)*(1+t^2);
 end
+end
+
+function [Csec,tsl]=tire_secant_unbraked(T,alpha,Fz)
+% V25 unbraked secant and Fiala saturation tangent (no xf/xr).
+z=min(max(Fz,T.fzlo),T.fzhi);
+C=max(Fz,0)*polyval(T.cq,z); peak=max(max(Fz,0)*polyval(T.mq,z),1);
+C=max(C/(1+T.kcs*abs(C)),1); t=tan(min(max(alpha,-1.4),1.4));
+if abs(t)>=3*peak/C
+    F=-peak*sign(t);
+else
+    F=-C*t+C^2/(3*peak)*abs(t)*t-C^3/(27*peak^2)*t^3;
+end
+if abs(alpha)>1e-9
+    Csec=F/alpha;
+else
+    Csec=-C;
+end
+tsl=3*peak/max(C,1);
 end

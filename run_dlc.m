@@ -30,7 +30,7 @@ end
 allowed = {'outdir','prefix','stopTime','tstop','sstop','horizon', ...
     'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb','w1_max','w2_max', ...
     'margin_mode','tau_d_mode','tau_lead_eff','w_fixed','tau_d','tau_lead', ...
-    'gamma_on','cdc_mode','dualres','tti_on','lag_only','kappa','mu','c6_floor'};
+    'gamma_on','cdc_mode','dualres','tti_on','lag_only','kappa','mu','c6_floor','tti_static'};
 fn = fieldnames(opts);
 for k = 1:numel(fn)
     if ~ismember(fn{k}, allowed)
@@ -135,7 +135,7 @@ else
 end
 for f = {'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb', ...
          'w1_max','w2_max','margin_mode','tau_d_mode','tau_lead_eff','w_fixed','tau_d','tau_lead', ...
-         'gamma_on','cdc_mode','c6_floor'}
+         'gamma_on','cdc_mode','c6_floor','tti_static'}
     if isfield(opts,f{1}), P.M.(f{1}) = opts.(f{1}); end
 end
 P.M.tti_on = tti_on;
