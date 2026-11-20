@@ -197,6 +197,12 @@ if bdIsLoaded(mdl)
     close_system(mdl,0);
 end
 load_system(fullfile(root,[mdl '.slx']));
+addpath(fullfile(root,'pmpc_core'),'-begin');
+addpath(fullfile(root,'nlcsnn'),'-begin');
+assert(strcmpi(which('pmpc_init'),fullfile(root,'pmpc_core','pmpc_init.m')), ...
+    'pmpc_init 未解析到当前 worktree：%s', which('pmpc_init'));
+assert(strcmpi(which('pmpc_step'),fullfile(root,'pmpc_core','pmpc_step.m')), ...
+    'pmpc_step 未解析到当前 worktree：%s', which('pmpc_step'));
 
 % CarSim 句柄 + 目标车速 + 时长。
 set_param([mdl '/CarSim'],'SIMFILE',simfile);

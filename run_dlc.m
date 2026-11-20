@@ -30,7 +30,7 @@ end
 allowed = {'outdir','prefix','stopTime','tstop','sstop','horizon', ...
     'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb','w1_max','w2_max', ...
     'margin_mode','tau_d_mode','tau_lead_eff','w_fixed','tau_d','tau_lead', ...
-    'gamma_on','cdc_mode','dualres','tti_on','lag_only','kappa'};
+    'gamma_on','cdc_mode','dualres','tti_on','lag_only','kappa','mu'};
 fn = fieldnames(opts);
 for k = 1:numel(fn)
     if ~ismember(fn{k}, allowed)
@@ -45,6 +45,7 @@ if isfield(opts,'lag_only') && logical(opts.lag_only)
 end
 tti_on = isfield(opts,'tti_on') && logical(opts.tti_on);
 kappa = 1; if isfield(opts,'kappa') && isfinite(opts.kappa), kappa = opts.kappa; end
+mu_opt = []; if isfield(opts,'mu') && isfinite(opts.mu), mu_opt = opts.mu; end
 
 simfile = fullfile(root,'simfile_dlc.sim');
 assert(isfile(simfile), '缺少 simfile_dlc.sim：%s', simfile);
@@ -87,6 +88,12 @@ for k = 1:numel(lines)
     end
 end
 
+if ~isempty(mu_opt)
+    % DLC 使用内联 MU_ROAD_CARPET 2D_STEP 摩擦表；精确改写 -100 行的测试区单元。
+    [lines,nmu] = rewrite_dlc_mu(lines,mu_opt);
+    assert(nmu>0, 'DLC Run_all.par 中未命中 MU_ROAD_CARPET 测试区行，opts.mu 未生效');
+    fprintf('DLC mu %.3f applied to %d friction-map cell(s)\n',mu_opt,nmu);
+end
 fid = fopen(parfile,'w'); fprintf(fid,'%s\n',lines{:}); fclose(fid);
 
 addpath(fullfile(root,'pmpc_core'),'-begin');
@@ -99,6 +106,12 @@ clear pmpc_init pmpc_bus pmpc_step pmpc_preview prepare_step ...
 
 if bdIsLoaded(mdl), close_system(mdl,0); end
 load_system(fullfile(root,[mdl '.slx']));
+addpath(fullfile(root,'pmpc_core'),'-begin');
+addpath(fullfile(root,'nlcsnn'),'-begin');
+assert(strcmpi(which('pmpc_init'),fullfile(root,'pmpc_core','pmpc_init.m')), ...
+    'pmpc_init 未解析到当前 worktree：%s', which('pmpc_init'));
+assert(strcmpi(which('pmpc_step'),fullfile(root,'pmpc_core','pmpc_step.m')), ...
+    'pmpc_step 未解析到当前 worktree：%s', which('pmpc_step'));
 
 set_param([mdl '/CarSim'],'SIMFILE',simfile);
 allb = find_system(mdl,'FindAll','on','Type','block');
@@ -115,7 +128,11 @@ set_param(mdl,'StopTime',sprintf('%g',opts.stopTime));
 
 hz = [];
 if isfield(opts,'horizon') && ~isempty(opts.horizon), hz = opts.horizon; end
-[P,R,s0,m0] = pmpc_init(1,ctrl,hz);
+if isempty(mu_opt)
+    [P,R,s0,m0] = pmpc_init(1,ctrl,hz);
+else
+    [P,R,s0,m0] = pmpc_init(1,ctrl,hz,mu_opt);
+end
 for f = {'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb', ...
          'w1_max','w2_max','margin_mode','tau_d_mode','tau_lead_eff','w_fixed','tau_d','tau_lead', ...
          'gamma_on','cdc_mode'}
@@ -167,4 +184,28 @@ fprintf(['t_end %.2f | Vx %.1f..%.1f | ey %.3f/%.3f fin %.3f @%.2fs | ' ...
     max(abs(rad2deg(epsi))), max(abs(sw)), mean(abs(mz)), max(abs(mz)), ...
     mean(abs(mdc)), max(abs(mdc)), max(abs(rad2deg(rr))), max(abs(ltr)), ...
     100*mean(D(24,:)>0.5));
+end
+
+function [lines,nmu]=rewrite_dlc_mu(lines,mu)
+% Replace the DLC test-pad cell in the inline MU_ROAD_CARPET 2D_STEP table.
+nmu=0; inTbl=false; headerSeen=false;
+for k=1:numel(lines)
+    s=strtrim(lines{k});
+    if strcmpi(s,'MU_ROAD_CARPET 2D_STEP')
+        inTbl=true; headerSeen=false; continue;
+    end
+    if inTbl && strcmpi(s,'ENDTABLE'), inTbl=false; continue; end
+    if inTbl
+        if ~headerSeen, headerSeen=true; continue; end
+        parts=strsplit(s,',');
+        if numel(parts)==5
+            s0=str2double(strtrim(parts{1}));
+            if isfinite(s0) && abs(s0+100)<1e-6
+                parts{3}=sprintf('%g',mu);
+                lines{k}=strjoin(parts,', ');
+                nmu=nmu+1;
+            end
+        end
+    end
+end
 end
