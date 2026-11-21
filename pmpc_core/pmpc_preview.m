@@ -19,6 +19,7 @@ if meas.Vx<=0 || any(~isfinite([meas.X;meas.Y;meas.Vx;meas.Vy; ...
         state.u_prev;state.plan]))
     return
 end
+params=apply_mu_split(params,meas);
 % 零力界仅满足工作点接口；预测矩阵不读取 Flo/Fhi、MdloPlan 或 duMax。
 [c,~,valid]=prepare_step(meas,Reftraj,params,zeros(4,1),zeros(4,1),state,delta_d);
 if ~valid, return; end

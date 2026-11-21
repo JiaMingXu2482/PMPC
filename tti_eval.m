@@ -5,7 +5,7 @@ function [TTI,TTI_yaw,TTI_roll,eta,eta_yaw,rho0] = tti_eval(beta,r,phi,p,Vx,delt
 %   tti_smooth=2: sub-step linear crossing + exp(-(TTI/tau)^2).
 %   delta_dot=0, frozen Md=s, static axle loads. rho0 is the v12 static envelope.
 DT=0.01; NMAX=100; T_TH=0.40; T_MIN=0.10;
-if nargin<13||isempty(T_horizon), T_horizon=1.0; end
+if nargin<12||isempty(T_horizon), T_horizon=1.0; end
 T_horizon=min(max(T_horizon,DT),1.0);
 V=P.vehicle; Vx=max(abs(Vx),1.0);
 mu=min(max(mu,0.05),1.2);

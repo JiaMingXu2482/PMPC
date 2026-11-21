@@ -137,6 +137,8 @@ M.kappa = 1;                    % R_Mz = R_Mz0*10^(-kappa*eta)
 M.tti_static = false;           % v25 C2-Static: eta from rho0, not TTI
 M.tti_smooth = 0;               % v26: 0=v12, 1=standard Gaussian, 2=compact Gaussian
 M.tti_tau = 0.20;               % v26 smoothing kernel width [s]
+M.mu_split_x = Inf;             % v30 docking road: split station [m], Inf=uniform
+M.mu_after = 0.40;              % v30 friction after split [abs]
 if nargin>=2 && ~isempty(controller_override)
     M.controller = controller_override;
 end

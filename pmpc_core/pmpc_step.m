@@ -86,6 +86,7 @@ if meas.Vx<=0 || any(~isfinite([meas.X;meas.Y;meas.Vx;meas.Vy; ...
     Fdes=state.damper_prev;
     return
 end
+params=apply_mu_split(params,meas);
 % 1. 更新局部参考、轮胎工作点与执行器边界。
 [c,index,valid]=prepare_step(meas,Reftraj,params,Flo,Fhi,state,delta_d);
 if ~valid, return; end
