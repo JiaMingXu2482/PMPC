@@ -1,6 +1,20 @@
 # 三种控制器的切换说明
 
-## 1. 只改一个参数
+> **【论文定稿 Controller A / B / C 对照表（TVT TTI 稿）】**
+> 论文中的三个对比控制器（Controller A / B / C）**均基于 `M.controller = 1` 共享同一套 PMPC 预测与 QP 分配核心**，仅通过 `R_Mz` 风险调制开关区分（请勿将本文档后半部分早期探索的 `M.controller = 2 / 3 / 4` 与论文 Controller B / C 混淆）：
+>
+> | 论文控制器 | 物理含义 | 统一入口 `run_paper_case` | 底层 `P.M` 开关配置 | 风险因子计算函数 |
+> | :--- | :--- | :--- | :--- | :--- |
+> | **Controller A** | 固定权重基线 ($\eta_A \equiv 0$) | `run_paper_case(prefix,'A',...)` | `controller=1`, `tti_on=false` | 无（$R_{Mz} \equiv R_{Mz,0}$） |
+> | **Controller B** | 静态包络自适应 ($\eta_B(\rho_0)$，式 27) | `run_paper_case(prefix,'B',...)` | `controller=1`, `tti_on=true`, `tti_static=true`, `kappa=1` | `pmpc_core/rho0_static.m`（含实测 `|LTR_meas|/0.80` 三项静态比，不跑 TTI 积分） |
+> | **Controller C** | 所提耦合 TTI + 高斯核 ($\eta_C(\mathrm{TTI})$) | `run_paper_case(prefix,'C',...)` | `controller=1`, `tti_on=true`, `tti_static=false`, `tti_smooth=1`, `tti_tau=0.20`, `kappa=1` | `tti_eval.m`（4 状态非线性 Fiala 100 步前向积分 + 亚步长越界插值） |
+>
+> - 单一配置源：`pmpc_core/paper_controller_cfg.m`（控制器开关）、`pmpc_core/paper_scenario_cfg.m`（DLC / FishHook 场景权重）、`pmpc_core/schedule_weights.m`（权重调制入口）。
+> - 以下第 1–21 节为早期 `M.controller = 1 / 2 / 3`（MPC / ZENG 2025 / 余量分层松弛）开发记录，仅作历史归档留存。
+
+---
+
+## 1. 只改一个参数（历史归档：早期 `M.controller = 1/2/3`）
 
 ```matlab
 M.controller = 3;   % 1=MPC, 2=ZENG, 3=Proposed

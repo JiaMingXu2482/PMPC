@@ -134,9 +134,14 @@ M.steer_ext = false;
 M.controller = 1;               % 默认 MPC；Proposed 需显式传 3
 M.tti_on = false;               % Step 5：TTI 风险驱动 R_Mz
 M.kappa = 1;                    % R_Mz = R_Mz0*10^(-kappa*eta)
-M.tti_static = false;           % v25 C2-Static: eta from rho0, not TTI
-M.tti_smooth = 0;               % v26: 0=v12, 1=standard Gaussian, 2=compact Gaussian
+M.tti_static = false;           % v25 C2-Static (Controller B): eta from rho0, not TTI
+M.tti_smooth = 0;               % v26: 0=v12, 1=standard Gaussian (Controller C), 2=compact Gaussian
 M.tti_tau = 0.20;               % v26 smoothing kernel width [s]
+M.tti_horizon = 1.0;            % TTI 前向积分时域上限 [s]
+M.tti_rho_I0 = 0.70;            % Controller B 静态风险比起始阈值 (Eq. 27)
+M.tti_rho_dI = 0.30;            % Controller B 静态风险比过渡区宽度 (Eq. 27)
+M.tti_kr_env = 0.85;            % 横摆/后轴侧偏安全包络收缩系数
+M.tti_ltr_lim = 0.80;           % 侧翻 LTR 安全阈值
 M.mu_split_x = Inf;             % v30 docking road: split station [m], Inf=uniform
 M.mu_after = 0.40;              % v30 friction after split [abs]
 if nargin>=2 && ~isempty(controller_override)
