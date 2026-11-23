@@ -12,10 +12,11 @@ N=coder.const(size(v_pred,2));
 Fhi=zeros(4,N+1); Flo=zeros(4,N+1);
 F_at0=zeros(4,1); F_at16=zeros(4,1);
 I_hist=[I_L1;I_L2;I_R1;I_R2];
+s32k = isfield(params.M,'s32k_mode') && params.M.s32k_mode;
 for cid=1:4
     [lo,hi,f0,f16]=force_bounds_impl_10ms( ...
         t,Temp_C,u(50+cid),u(cid),I_hist(cid),cid,v_pred(cid,:).', ...
-        params.M.preview_alpha,params.M.bounds_keep);
+        params.M.preview_alpha,params.M.bounds_keep,s32k);
     Flo(cid,:)=lo.';
     Fhi(cid,:)=hi.';
     F_at0(cid)=f0;

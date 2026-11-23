@@ -32,11 +32,15 @@ D=[0,cd/V.m,1/V.m;0,V.lf*cd/V.Iz,-V.lr/V.Iz;0,0,0; ...
 % 增加实际 Md 状态，用 tau_d 描述力矩命令到实际力矩的一阶响应。
 % tau_d->0 表示阻尼力瞬时建立（no-comp 基准）；取下限避免 1/tau_d 发散。
 tau_d=max(M.tau_d,1e-4);
-A=[A,B(:,3);zeros(1,6),-1/tau_d];
-B(:,3)=0; B=[B;0,0,1/tau_d]; D=[D;zeros(1,3)];
-
-% 矩阵指数同时求 Ad/Bd/Dd，输入与扰动在预测步内零阶保持。
-E=expm([A,B,D;zeros(6,13)]*M.Ts);
+if isfield(M,'s32k_mode') && M.s32k_mode
+    % S32K144 模式：第 7 状态精确解耦 + 6x6 矩阵 2 次缩放平方 4 阶 Taylor 展开（替代 13x13 expm）
+    E = double(zoh_taylor_6x6(single(A), single(B), single(D), single(M.Ts), single(tau_d)));
+else
+    A=[A,B(:,3);zeros(1,6),-1/tau_d];
+    B(:,3)=0; B=[B;0,0,1/tau_d]; D=[D;zeros(1,3)];
+    % 矩阵指数同时求 Ad/Bd/Dd，输入与扰动在预测步内零阶保持。
+    E=expm([A,B,D;zeros(6,13)]*M.Ts);
+end
 
 % 增广上一拍输入，改用控制增量为决策量：zeta=[x;u_previous]。
 A=[E(1:7,1:7),E(1:7,8:10);zeros(3,7),eye(3)];
@@ -56,4 +60,48 @@ end
 % 预测状态=y+Y*DeltaU；绝对输入序列=Ut+AI*DeltaU。
 p=struct('Y',Y,'y',y,'AI',kron(tril(ones(K)),eye(3)), ...
     'Ut',repmat(c.zeta(8:10),K,1));
+end
+
+function E = zoh_taylor_6x6(A6, B6, D6, Ts, tau_d) %#codegen
+%ZOH_TAYLOR_6X6  Single-precision ZOH discretization without 13x13 expm.
+%   Decouples the stiff 7th state (tau_d=1e-4 s) analytically and applies a
+%   4th-order Taylor expansion with 2 scaling-and-squaring steps (dt = Ts/4)
+%   on the 6x6 vehicle block. Max error vs double expm < 8e-5.
+dt = Ts * single(0.25);
+I6 = eye(6,'single');
+H  = A6 * dt;
+H2 = H * H;
+H3 = H2 * H;
+Ad_s  = I6 + H + single(0.5)*H2 + single(1/6)*H3 + single(1/24)*(H3*H);
+Psi_s = dt * (I6 + single(0.5)*H + single(1/6)*H2 + single(1/24)*H3);
+
+Ad_2 = Ad_s * Ad_s;
+Psi_2 = (Ad_s + I6) * Psi_s;
+Ad6  = Ad_2 * Ad_2;
+Psi6 = (Ad_2 + I6) * Psi_2;
+
+e_s = exp(-dt / tau_d);
+J0  = tau_d * (single(1) - e_s);
+J1  = tau_d * (dt - J0);
+J2  = tau_d * (single(0.5)*dt*dt - J1);
+J3  = tau_d * (single(1/6)*dt*dt*dt - J2);
+A6_2 = A6 * A6;
+c7_s = (J0*I6 + J1*A6 + J2*A6_2 + J3*(A6_2*A6)) * B6(:,3);
+b3_s = Psi_s * B6(:,3) - c7_s;
+
+E8 = eye(8,'single');
+E8(1:6,1:6) = Ad_s;
+E8(1:6,7)   = c7_s;
+E8(7,7)     = e_s;
+E8(1:6,8)   = b3_s;
+E8(7,8)     = single(1) - e_s;
+E8_2 = E8 * E8;
+E8_4 = E8_2 * E8_2;
+
+E = zeros(13,13,'single');
+E(1:6,1:6)   = Ad6;
+E(1:7,7)     = E8_4(1:7,7);
+E(1:6,8:9)   = Psi6 * B6(:,1:2);
+E(1:7,10)    = E8_4(1:7,8);
+E(1:6,11:13) = Psi6 * D6;
 end

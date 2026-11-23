@@ -1,5 +1,5 @@
 function [Flo,Fhi,F_at0,F_at16] = force_bounds_impl_10ms( ...
-    t,Temp_C,cmpD,cmpRD,I_hist,cid,cmpRD_preview,alpha,keep)
+    t,Temp_C,cmpD,cmpRD,I_hist,cid,cmpRD_preview,alpha,keep,s32k_mode)
 %FORCE_BOUNDS_IMPL_10MS 复用原边界NN，不使用查表、不改变权重。
 %#codegen
 % 每角1 kHz调用，历史仅使用当前实测cmpD/cmpRD和上一1 ms命令I_hist推进。
@@ -16,6 +16,7 @@ function [Flo,Fhi,F_at0,F_at16] = force_bounds_impl_10ms( ...
 if nargin<7, cmpRD_preview=zeros(0,1); end
 if nargin<8, alpha=0; end
 if nargin<9, keep=1; end
+if nargin<10, s32k_mode=false; end
 
 persistent netF st_h_trial st_prev_trial t_prevs
 persistent v_prevs a_filts last_ticks Flo_holds Fhi_holds F0_holds F16_holds
@@ -76,7 +77,7 @@ if first_step
     prev_tw = 0;
     for kw = 1:200
         [~, h_tw, prev_tw] = fwd_step_gen(netF, x_norm, v_norm, ...
-            a_norm, T_norm, 0, h_tw, prev_tw);
+            a_norm, T_norm, 0, h_tw, prev_tw, s32k_mode);
     end
     st_h_trial(:, :, cid) = h_tw;
     st_prev_trial(cid) = prev_tw;
@@ -92,7 +93,7 @@ prev_trial_before = st_prev_trial(cid);
 % 原 I_holds(cid) 从外部历史寄存传入，仍只推进一次真实试算历史。
 I_held_norm = I_hist / MAX_I;
 [~, h_tr, prev_tr] = fwd_step_gen(netF, x_norm, v_norm, a_norm, ...
-    T_norm, I_held_norm, st_h_trial(:, :, cid), st_prev_trial(cid));
+    T_norm, I_held_norm, st_h_trial(:, :, cid), st_prev_trial(cid), s32k_mode);
 st_h_trial(:, :, cid) = h_tr;
 st_prev_trial(cid) = prev_tr;
 if ~do_solve
@@ -105,9 +106,9 @@ end
 
 % 两个候选各用同一快照的副本，试算不会改变持久历史。
 F0_rig = trial_mean_force(netF, x_norm, v_norm, a_norm, T_norm, ...
-    0, h_trial_before, prev_trial_before);
+    0, h_trial_before, prev_trial_before, s32k_mode);
 F16_rig = trial_mean_force(netF, x_norm, v_norm, a_norm, T_norm, ...
-    1.0, h_trial_before, prev_trial_before);
+    1.0, h_trial_before, prev_trial_before, s32k_mode);
 F_at0=-F0_rig; F_at16=-F16_rig;
 lo=min(F_at0,F_at16); hi=max(F_at0,F_at16);
 Flo=zeros(NP+1,1); Fhi=zeros(NP+1,1);
@@ -118,9 +119,9 @@ for j=1:NP
     if alpha>0 && isfinite(cmpRD_preview(j)) && cmpRD_preview(j)~=cmpRD
         vp=-cmpRD_preview(j)/n.v_scale;
         fp0=-trial_mean_force(netF,x_norm,vp,a_norm,T_norm, ...
-            0,h_trial_before,prev_trial_before);
+            0,h_trial_before,prev_trial_before,s32k_mode);
         fp16=-trial_mean_force(netF,x_norm,vp,a_norm,T_norm, ...
-            1,h_trial_before,prev_trial_before);
+            1,h_trial_before,prev_trial_before,s32k_mode);
         if isfinite(fp0) && isfinite(fp16)
             l=min(fp0,fp16); h=max(fp0,fp16);
             if cmpRD_preview(j)*cmpRD<0
@@ -139,7 +140,7 @@ Flo_holds(:,cid)=Flo; Fhi_holds(:,cid)=Fhi;
 F0_holds(cid)=F_at0; F16_holds(cid)=F_at16;
 end
 
-function nfl = build_nfl_v22(obs)
+function nfl = build_nfl_v22(obs, s32k_mode)
 %#codegen
 % obs = [x; v; a; i; T], normalised, i already I[t-1]. 31 features,
 % exactly CDC_Model_Release model_def.py nfl_v22 order.
@@ -147,11 +148,21 @@ x = obs(1); v = obs(2); a = obs(3); i = obs(4); t = obs(5);
 av = abs(v);
 vp = max(v, 0);
 vn = min(v, 0);
-sgn_v = tanh(v / 0.1);
-slow = exp(-av / 0.1);
+if s32k_mode
+    sgn_v = fast_tanh(v / 0.1);
+    tvp2 = fast_tanh(2.0 * vp);
+    tvp10 = fast_tanh(vp / 0.1);
+    u = min(av / 0.1, 6.0);
+    slow = 1.0 / (1.0 + u + 0.5*u*u + (1.0/6.0)*u*u*u);
+else
+    sgn_v = tanh(v / 0.1);
+    tvp2 = tanh(2.0 * vp);
+    tvp10 = tanh(vp / 0.1);
+    slow = exp(-av / 0.1);
+end
 nfl = [obs; ...
        v; x*v; v*i; v*t; ...
-       tanh(2.0*vp); tanh(vp/0.1); i*tanh(vp/0.1); ...
+       tvp2; tvp10; i*tvp10; ...
        vn*av; vn^3; a*vn; i*vn*av; ...
        sgn_v; i*sgn_v; x^2; x^3; a*i; ...
        abs(a); a*v; abs(a)*sgn_v; i*abs(a); ...
@@ -159,30 +170,42 @@ nfl = [obs; ...
        i*x*slow; i*abs(x)*slow; sgn_v*abs(x)];
 end
 
-function h_new = gru_step_gen(net, inp, h)
+function h_new = gru_step_gen(net, inp, h, s32k_mode)
 %#codegen
 % PyTorch GRU, two layers, one time step. Works for both inv and fwd
 % weights (same 31->8, 2-layer topology). Biases kept split.
 hh0 = h(1, :)';
-r0 = sigmoid(net.W_ir0 * inp + net.b_ir0 + net.W_hr0 * hh0 + net.b_hr0);
-z0 = sigmoid(net.W_iz0 * inp + net.b_iz0 + net.W_hz0 * hh0 + net.b_hz0);
-n0 = tanh(net.W_in0 * inp + net.b_in0 + r0 .* (net.W_hn0 * hh0 + net.b_hn0));
-h0_new = (1 - z0) .* n0 + z0 .* hh0;
-hh1 = h(2, :)';
-r1 = sigmoid(net.W_ir1 * h0_new + net.b_ir1 + net.W_hr1 * hh1 + net.b_hr1);
-z1 = sigmoid(net.W_iz1 * h0_new + net.b_iz1 + net.W_hz1 * hh1 + net.b_hz1);
-n1 = tanh(net.W_in1 * h0_new + net.b_in1 + r1 .* (net.W_hn1 * hh1 + net.b_hn1));
-h1_new = (1 - z1) .* n1 + z1 .* hh1;
+if s32k_mode
+    r0 = fast_sigmoid(net.W_ir0 * inp + net.b_ir0 + net.W_hr0 * hh0 + net.b_hr0);
+    z0 = fast_sigmoid(net.W_iz0 * inp + net.b_iz0 + net.W_hz0 * hh0 + net.b_hz0);
+    n0 = fast_tanh(net.W_in0 * inp + net.b_in0 + r0 .* (net.W_hn0 * hh0 + net.b_hn0));
+    h0_new = (1 - z0) .* n0 + z0 .* hh0;
+    hh1 = h(2, :)';
+    r1 = fast_sigmoid(net.W_ir1 * h0_new + net.b_ir1 + net.W_hr1 * hh1 + net.b_hr1);
+    z1 = fast_sigmoid(net.W_iz1 * h0_new + net.b_iz1 + net.W_hz1 * hh1 + net.b_hz1);
+    n1 = fast_tanh(net.W_in1 * h0_new + net.b_in1 + r1 .* (net.W_hn1 * hh1 + net.b_hn1));
+    h1_new = (1 - z1) .* n1 + z1 .* hh1;
+else
+    r0 = sigmoid(net.W_ir0 * inp + net.b_ir0 + net.W_hr0 * hh0 + net.b_hr0);
+    z0 = sigmoid(net.W_iz0 * inp + net.b_iz0 + net.W_hz0 * hh0 + net.b_hz0);
+    n0 = tanh(net.W_in0 * inp + net.b_in0 + r0 .* (net.W_hn0 * hh0 + net.b_hn0));
+    h0_new = (1 - z0) .* n0 + z0 .* hh0;
+    hh1 = h(2, :)';
+    r1 = sigmoid(net.W_ir1 * h0_new + net.b_ir1 + net.W_hr1 * hh1 + net.b_hr1);
+    z1 = sigmoid(net.W_iz1 * h0_new + net.b_iz1 + net.W_hz1 * hh1 + net.b_hz1);
+    n1 = tanh(net.W_in1 * h0_new + net.b_in1 + r1 .* (net.W_hn1 * hh1 + net.b_hn1));
+    h1_new = (1 - z1) .* n1 + z1 .* hh1;
+end
 h_new = [h0_new'; h1_new'];
 end
 
 function [Fn, h_new, prev_I_new] = fwd_step_gen(netF, x_norm, v_norm, ...
-    a_norm, T_norm, I_norm, h, prev_I)
+    a_norm, T_norm, I_norm, h, prev_I, s32k_mode)
 %#codegen
 % One 1 ms V22 E0 step. Observer sees PREVIOUS applied current only.
 obs = [x_norm; v_norm; a_norm; prev_I; T_norm];
-nfl = build_nfl_v22(obs);
-h_new = gru_step_gen(netF, nfl, h);
+nfl = build_nfl_v22(obs, s32k_mode);
+h_new = gru_step_gen(netF, nfl, h, s32k_mode);
 h2 = h_new(2, :)';
 feat = [h2; nfl];
 z = max(netF.trunk_W * feat + netF.trunk_b, 0);
@@ -191,7 +214,7 @@ prev_I_new = I_norm;
 end
 
 function Fmean_rig = trial_mean_force(netF, x_norm, v_norm, a_norm, ...
-    T_norm, cand_norm, h0, prev0)
+    T_norm, cand_norm, h0, prev0, s32k_mode)
 %#codegen
 % 10 ms trial: candidate current held, motion held at tick values,
 % starting from trial history state h0 / prev0. Returns mean force
@@ -201,7 +224,7 @@ prev_I = prev0;
 acc = 0;
 for s = 1:10
     [Fn, h, prev_I] = fwd_step_gen(netF, x_norm, v_norm, a_norm, ...
-        T_norm, cand_norm, h, prev_I);
+        T_norm, cand_norm, h, prev_I, s32k_mode);
     acc = acc + Fn;
 end
 Fmean_rig = (acc / 10) * netF.norm.f_scale;
@@ -210,4 +233,16 @@ end
 function y = sigmoid(x)
 %#codegen
 y = 1 ./ (1 + exp(-x));
+end
+
+function y = fast_tanh(x)
+%#codegen
+xc = min(max(x, -3.0), 3.0);
+x2 = xc .* xc;
+y = xc .* (27.0 + x2) ./ (27.0 + 9.0 * x2);
+end
+
+function y = fast_sigmoid(x)
+%#codegen
+y = 0.5 + 0.5 * fast_tanh(0.5 * x);
 end

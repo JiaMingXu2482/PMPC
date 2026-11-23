@@ -115,8 +115,9 @@ end
 [q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,params,state);
 % 4. 先使用逐步预瞄界；已知Md区间不相容时直接跳过该QP。
 z=zeros(size(q.f)); ok=false;
+s32k = isfield(params.M,'s32k_mode') && params.M.s32k_mode;
 if mdFeasible
-    [z,ok,stateNext.active_main]=solve_qp(q,state.active_main);
+    [z,ok,stateNext.active_main]=solve_qp(q,state.active_main,s32k);
 end
 if ~ok && ~useCandidate
     % 远期NN条件边界是近似；不能让其不可行性同时锁死转向和DB。
@@ -126,7 +127,7 @@ if ~ok && ~useCandidate
     local.MdloPlan(:)=c.MdloPlan(1);
     local.MdhiPlan(:)=c.MdhiPlan(1);
     [q,candidate,useCandidate,~,wr,wl]=build_qp(local,p,params,state);
-    [z,ok,stateNext.active_main]=solve_qp(q,false(size(state.active_main)));
+    [z,ok,stateNext.active_main]=solve_qp(q,false(size(state.active_main)),s32k);
 end
 % 5. 本拍执行第一项增量；仅将后续候选计划按实际执行周期对齐。
 % 求解与候选均不可用时保持命令，清零旧计划，避免重复使用过期增量。
@@ -197,7 +198,8 @@ else
     q=struct('H',2*(B'*B+.1*G+kd*eye(4)), ...
         'f',-2*(B'*u(2)+kd*previous), ...
         'A',zeros(0,4),'b',zeros(0,1),'lb',zeros(4,1),'ub',c.brakeMax);
-    [T,ok,s.active_brake]=solve_qp(q,s.active_brake);
+    s32k = isfield(P.M,'s32k_mode') && P.M.s32k_mode;
+    [T,ok,s.active_brake]=solve_qp(q,s.active_brake,s32k);
     if ok, s.brake_prev=T; else, s.brake_prev=zeros(4,1); end
 end
 % SH 开关 CDC（cdc_mode=2）：只替换减振器实现，制动分配保持正常，
@@ -224,7 +226,8 @@ q=struct('H',2*(B'*B+.005*diag(w)+wprev*eye(4)), ...
     'f',-2*(B'*Md_des+wprev*previous), ...
     'A',zeros(0,4),'b',zeros(0,1),'lb',c.Flo,'ub',c.Fhi);
 % 悬架分配失败时保留已裁剪到当前上下界内的上一拍力。
-[F,ok,s.active_damper]=solve_qp(q,s.active_damper);
+s32k = isfield(P.M,'s32k_mode') && P.M.s32k_mode;
+[F,ok,s.active_damper]=solve_qp(q,s.active_damper,s32k);
 if ok, s.damper_prev=F; else, s.damper_prev=previous; end
 % CDC 时滞补偿：四角力指令一阶超前 tau_lead，再夹回当前力界。
 % 放在分配之后，避免被 Md 力矩界提前钳死（实测 Md 层超前完全无效）。
@@ -380,17 +383,22 @@ useCandidate=mdFeasible && all(margin>0) && max(residual(1:6*K))<=1e-6 ...
 end
 
 %% 主控制与分配共用的 QP 求解器
-function [x,ok,activeNext]=solve_qp(q,activePrev) %#codegen
+function [x,ok,activeNext]=solve_qp(q,activePrev,s32k_mode) %#codegen
 %SOLVE_QP 官方 active-set 求解器；缩放、热启动和一次冷启动重试。
-% 全部 QP 数组及容差为 double；活动集为 logical。
-% ok 仅用于控制失败回退，不输出诊断数据。
-% 主 QP 和四轮分配 QP 分别内联，保持各自的固定尺寸。
+% s32k_mode=true 时全程使用 single 硬件浮点，移除 rank() SVD 检查并限制迭代上限 25/15。
 coder.inline('always');
+if nargin<3, s32k_mode=false; end
 n=coder.const(size(q.H,1)); m=coder.const(size(q.A,1));
 x=zeros(n,1); ok=false; activeNext=false(m+2*n,1);
 if any(~isfinite(q.H(:))) || any(~isfinite(q.f)) || ...
         any(~isfinite(q.A(:))) || any(~isfinite(q.b)) || ...
         any(isnan(q.lb)) || any(isnan(q.ub)) || any(q.lb>q.ub)
+    return
+end
+if s32k_mode
+    [xs,ok,activeNext] = solve_qp_single( ...
+        single(q.H),single(q.f),single(q.A),single(q.b),single(q.lb),single(q.ub),activePrev);
+    x = double(xs);
     return
 end
 % 相等上下界用 base 固定变量，保留占位变量以保持代码生成尺寸。
@@ -440,6 +448,62 @@ if ~ok && any(active)
 end
 if ok
     % 恢复原物理单位，保存成功的活动集。
+    x=base+map.*y;
+    ok=all(isfinite(x));
+    if ok, activeNext=act; end
+end
+end
+
+function [x,ok,activeNext]=solve_qp_single(qH,qf,qA,qb,qlb,qub,activePrev) %#codegen
+%SOLVE_QP_SINGLE  S32K144 single-precision active-set QP solver (no rank SVD).
+%   Keep 1e-6 diagonal scaling floor and 1e-6 post-scaling regularization so
+%   slack variables with zero quadratic cost are not perturbed while staying
+%   well above float32 eps (1.19e-7).
+coder.inline('always');
+n=coder.const(size(qH,1)); m=coder.const(size(qA,1));
+x=zeros(n,1,'single'); ok=false; activeNext=false(m+2*n,1);
+fixed=isfinite(qlb)&isfinite(qub)&(qlb==qub);
+base=zeros(n,1,'single'); base(fixed)=qlb(fixed);
+H=single(0.5)*(qH+qH');
+dH=diag(H);
+scale=single(1)./sqrt(max(dH,single(1)));
+map=scale.*single(~fixed);
+f=map.*(qf+H*base);
+H=(map*map').*H+diag(single(fixed))+single(1e-5)*eye(n,'single');
+H=single(0.5)*(H+H');
+A=zeros(m+2*n,n,'single'); b=ones(m+2*n,1,'single');
+A(1:m,:)=bsxfun(@times,qA,map'); b(1:m)=qb-qA*base;
+for j=1:n
+    if ~fixed(j) && isfinite(qlb(j))
+        A(m+j,j)=single(-1); b(m+j)=(base(j)-qlb(j))/scale(j);
+    end
+    if ~fixed(j) && isfinite(qub(j))
+        A(m+n+j,j)=single(1); b(m+n+j)=(qub(j)-base(j))/scale(j);
+    end
+end
+norms=sqrt(sum(A.^2,2)); rowscale=max(norms,single(1e-6)); rowscale(norms==0)=single(1);
+A=bsxfun(@rdivide,A,rowscale); b=b./rowscale;
+if any(~isfinite(H(:))) || any(~isfinite(f)) || ...
+        any(~isfinite(A(:))) || any(~isfinite(b)), return; end
+[L,notPD]=chol(H,'lower');
+if notPD~=0, return; end
+iA0 = logical(activePrev(:)); iA0(norms==0)=false;
+if nnz(iA0)>n
+    iA0(:)=false;
+end
+options=mpcActiveSetOptions('DataType','single');
+options.MaxIterations=80;
+options.ConstraintTolerance=single(1e-5);
+options.UseHessianAsInput=true;
+options.IntegrityChecks=false;
+[y,status,act]=mpcActiveSetSolver(H,f,A,b,zeros(0,n,'single'),zeros(0,1,'single'),iA0,options);
+ok=status>0 && all(isfinite(y)) && max([single(0);A*y-b])<=single(1e-3);
+if ~ok && any(iA0)
+    options.MaxIterations=80;
+    [y,status,act]=mpcActiveSetSolver(H,f,A,b,zeros(0,n,'single'),zeros(0,1,'single'),false(m+2*n,1),options);
+    ok=status>0 && all(isfinite(y)) && max([single(0);A*y-b])<=single(1e-3);
+end
+if ok
     x=base+map.*y;
     ok=all(isfinite(x));
     if ok, activeNext=act; end

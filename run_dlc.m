@@ -30,7 +30,9 @@ end
 allowed = {'outdir','prefix','stopTime','tstop','sstop','horizon', ...
     'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb','w1_max','w2_max', ...
     'margin_mode','tau_d_mode','tau_lead_eff','w_fixed','tau_d','tau_lead', ...
-    'gamma_on','cdc_mode','dualres','tti_on','lag_only','kappa','mu','c6_floor','tti_static','tti_smooth','tti_tau','mu_split_x','mu_after'};
+    'gamma_on','cdc_mode','dualres','tti_on','lag_only','kappa','mu','c6_floor', ...
+    'tti_static','tti_smooth','tti_tau','mu_split_x','mu_after', ...
+    'preview_L','preview_alpha','s32k_mode'};
 fn = fieldnames(opts);
 for k = 1:numel(fn)
     if ~ismember(fn{k}, allowed)
@@ -124,6 +126,12 @@ clear pmpc_init pmpc_bus pmpc_step pmpc_preview prepare_step ...
       inv_current_impl_10ms fwd_mf_impl curr_dyn_impl lon_arbitrate ...
       tti_eval rho0_static schedule_weights;
 
+if isfield(opts,'s32k_mode') && opts.s32k_mode
+    slxc = fullfile(root,[mdl '.slxc']);
+    if isfile(slxc), delete(slxc); end
+    slprj_sim = fullfile(root,'slprj','_sfprj');
+    if isfolder(slprj_sim), rmdir(slprj_sim,'s'); end
+end
 if bdIsLoaded(mdl), close_system(mdl,0); end
 load_system(fullfile(root,[mdl '.slx']));
 addpath(fullfile(root,'pmpc_core'),'-begin');
@@ -155,7 +163,8 @@ else
 end
 for f = {'Q_norm','R_norm','slack_w','rho_I0','rho_dI','Wb', ...
          'w1_max','w2_max','margin_mode','tau_d_mode','tau_lead_eff','w_fixed','tau_d','tau_lead', ...
-         'gamma_on','cdc_mode','c6_floor','tti_static','tti_smooth','tti_tau','mu_split_x','mu_after'}
+         'gamma_on','cdc_mode','c6_floor','tti_static','tti_smooth','tti_tau','mu_split_x','mu_after', ...
+         'preview_L','preview_alpha','s32k_mode'}
     if isfield(opts,f{1}), P.M.(f{1}) = opts.(f{1}); end
 end
 P.M.tti_on = tti_on;

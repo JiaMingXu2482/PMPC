@@ -142,6 +142,7 @@ M.tti_rho_I0 = 0.70;            % Controller B 静态风险比起始阈值 (Eq. 
 M.tti_rho_dI = 0.30;            % Controller B 静态风险比过渡区宽度 (Eq. 27)
 M.tti_kr_env = 0.85;            % 横摆/后轴侧偏安全包络收缩系数
 M.tti_ltr_lim = 0.80;           % 侧翻 LTR 安全阈值
+M.s32k_mode = false;            % S32K144 单精度轻量化移植模式 (single + 6x6 Taylor + fast_tanh + 无rank)
 M.mu_split_x = Inf;             % v30 docking road: split station [m], Inf=uniform
 M.mu_after = 0.40;              % v30 friction after split [abs]
 if nargin>=2 && ~isempty(controller_override)
