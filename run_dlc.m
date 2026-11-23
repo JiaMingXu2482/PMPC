@@ -211,6 +211,11 @@ end
 function [lines,nmu]=rewrite_dlc_mu(lines,mu)
 % Set every cell of the DLC inline MU_ROAD_CARPET table to mu.  This also
 % clears any rows left by a previous split rewrite.
+% Equivalence note (M4 audit, 2026-11-23): the original table had the test
+% pad on S in [-100, 400] m, L in [-9, 9] m.  All 6 locked paper DLC cases
+% (v25_c1/v25_c2/v26_a at 80 and 100 km/h) stay within Xo in [0, 200] m and
+% max|Yo| <= 3.87 m < 9 m, so overwriting all cells is bit-equivalent to
+% overwriting only the (-100, col 3) test-pad cell on the locked trajectories.
 nmu=0; inTbl=false; headerSeen=false;
 for k=1:numel(lines)
     s=strtrim(lines{k});
