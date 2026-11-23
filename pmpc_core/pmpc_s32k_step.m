@@ -1,21 +1,29 @@
-function [SW,Fdes,Tb,Icmd,stateNext] = pmpc_s32k_step(meas,state,delta_d,t,Temp_C,cmpD,cmpRD,I_hist) %#codegen
-%PMPC_S32K_STEP  S32K144 single-precision 100 Hz controller + 4-corner GRU force bounds.
+function [SW,Fdes,Tb,Icmd,Fd_act,I_act,stateNext] = pmpc_s32k_step(meas,state,delta_d,t,Temp_C,cmpD,cmpRD,I_hist) %#codegen
+%PMPC_S32K_STEP  S32K144 single-precision 100 Hz controller + 4-corner GRU forward & bounds models.
 %   Self-contained embedded entry point for NXP S32K144 (Cortex-M4F, 64 KB SRAM, 512 KB Flash):
 %     - Full single-precision (float32) arithmetic -> hardware FPU, zero double soft-float calls
+%     - Integrated 4-corner current dynamics (curr_dyn) + V22 E0 GRU forward damper model (fwd_mf)
+%       + GRU force bounds (force_bounds_four) sharing ONE weight table (netF) and ONE hidden state
 %     - Force-bounds preview disabled (preview_alpha = 0, current-step bounds only)
 %     - 13x13 expm replaced by exact 7th-state decoupling + 6x6 4th-order Taylor (dt = Ts/4)
-%     - No rank() SVD in solve_qp; mpcActiveSetSolver('single') with MaxIterations = 25 / 20
+%     - Zero-copy Goldfarb-Idnani QP solver (s32k_qpkwik) with MaxIterations = 25 / 20
 %     - Reftraj and GRU weights declared coder.const -> placed in Flash (.rodata), 0 B RAM
 
 P = coder.const(s32k_const_params());
 W = coder.const(s32k_const_reftraj());
 netF = coder.const(s32k_const_netF());
 
-% 1. 4-corner GRU force bounds (current step only, preview_alpha = 0)
-[Flo,Fhi,F_at0,F_at16] = s32k_bounds_four(netF,t,Temp_C,cmpD,cmpRD,I_hist);
+% 1. 4-corner current dynamics + GRU forward damper model + GRU force bounds
+%    Advances real damper state (10 x 1 ms substeps per 10 ms period), outputs actual 4-corner
+%    damper force Fd_act [N] (CarSim compression +) and actual current I_act [A], plus force bounds.
+[Flo,Fhi,F_at0,F_at16,Fd_act,I_act] = s32k_damper_and_bounds_four(netF,t,Temp_C,cmpD,cmpRD,I_hist);
+
+% Feed internally computed forward-model damper force directly into MPC feedback
+meas_in = meas;
+meas_in.Fd = Fd_act;
 
 % 2. 100 Hz Controller A step (6-arg call, no external pmpc_preview block)
-[SW,Fdes,Tb,stateNext] = s32k_mpc_core(meas,W,P,Flo,Fhi,state,delta_d);
+[SW,Fdes,Tb,stateNext] = s32k_mpc_core(meas_in,W,P,Flo,Fhi,state,delta_d);
 
 % 3. 4-corner linear current interpolation
 Icmd = zeros(4,1,'single');
@@ -28,47 +36,100 @@ for cid = 1:4
 end
 end
 
-function [Flo,Fhi,F_at0,F_at16] = s32k_bounds_four(netF,t,Temp_C,cmpD,cmpRD,I_hist) %#codegen
-persistent st_h st_prev v_prevs a_filts init_done
+function [Flo,Fhi,F_at0,F_at16,Fd_act,I_act] = s32k_damper_and_bounds_four(netF,t,Temp_C,cmpD,cmpRD,I_cmd_prev) %#codegen
+persistent st_h st_prev st_I x_prevs v_prevs a_filts init_done
 if isempty(init_done)
     st_h = zeros(2,8,4,'single');
     st_prev = zeros(4,1,'single');
+    st_I = zeros(4,1,'single');
+    x_prevs = zeros(4,1,'single');
     v_prevs = zeros(4,1,'single');
     a_filts = zeros(4,1,'single');
-    init_done = true;
+    init_done = false;
 end
 Flo = zeros(4,1,'single');
 Fhi = zeros(4,1,'single');
 F_at0 = zeros(4,1,'single');
 F_at16 = zeros(4,1,'single');
-dt = single(0.01);
-alpha_a = single(1) - exp(-dt / single(0.002));
+Fd_act = zeros(4,1,'single');
+I_act = zeros(4,1,'single');
+
+dt_sub = single(0.001);
+alpha_a = coder.const(single(1 - exp(-0.001 / 0.002)));
+alpha_ir = coder.const(single(1 - exp(-0.001 / (0.010 / log(9)))));
+alpha_if = coder.const(single(1 - exp(-0.001 / (0.019 / log(9)))));
 n = netF.norm;
 T_norm = (Temp_C - n.t_ref) / n.t_scale;
+first_call = ~init_done;
 
 for cid = 1:4
-    x_rig = n.x_ref - cmpD(cid);
-    v_rig = -cmpRD(cid);
-    a_raw = (v_rig - v_prevs(cid)) / dt;
-    a_rig = (single(1) - alpha_a)*a_filts(cid) + alpha_a*a_raw;
-    v_prevs(cid) = v_rig;
-    a_filts(cid) = a_rig;
-    x_norm = (x_rig - n.x_ref) / n.x_scale;
-    v_norm = v_rig / n.v_scale;
-    a_norm = a_rig / n.a_scale;
-    h_before = st_h(:,:,cid);
-    p_before = st_prev(cid);
-    I_norm = I_hist(cid) / single(1.6);
-    [~,h_tr,p_tr] = s32k_fwd_step(netF,x_norm,v_norm,a_norm,T_norm,I_norm,h_before,p_before);
-    st_h(:,:,cid) = h_tr;
-    st_prev(cid) = p_tr;
-    f0 = -s32k_trial_mean(netF,x_norm,v_norm,a_norm,T_norm,single(0),h_before,p_before);
-    f16 = -s32k_trial_mean(netF,x_norm,v_norm,a_norm,T_norm,single(1),h_before,p_before);
+    x_now = n.x_ref - cmpD(cid);
+    v_now = -cmpRD(cid);
+    I_target = min(max(I_cmd_prev(cid), single(0)), single(1.6));
+
+    if first_call
+        x_prevs(cid) = x_now;
+        v_prevs(cid) = v_now;
+        a_filts(cid) = single(0);
+    end
+
+    x0 = x_prevs(cid);
+    v0 = v_prevs(cid);
+    dv_sub = (v_now - v0) * single(0.1);
+    a_raw_sub = dv_sub / dt_sub;
+
+    h = st_h(:,:,cid);
+    p_I = st_prev(cid);
+    i_act = st_I(cid);
+    a_f = a_filts(cid);
+    Fn = single(0);
+    x_norm = (x_now - n.x_ref) / n.x_scale;
+    v_norm = v_now / n.v_scale;
+    a_norm = a_f / n.a_scale;
+
+    % Advance 10 x 1 ms substeps of current dynamics (curr_dyn) + V22 E0 forward GRU (fwd_mf)
+    for k = 1:10
+        frac = single(k) * single(0.1);
+        x_sub = x0 + frac * (x_now - x0);
+        v_sub = v0 + frac * (v_now - v0);
+        if first_call
+            a_f = single(0);
+        else
+            a_f = (single(1) - alpha_a) * a_f + alpha_a * a_raw_sub;
+        end
+        if I_target > i_act
+            i_act = i_act + alpha_ir * (I_target - i_act);
+        else
+            i_act = i_act + alpha_if * (I_target - i_act);
+        end
+        i_act = min(max(i_act, single(0)), single(1.6));
+
+        x_norm = (x_sub - n.x_ref) / n.x_scale;
+        v_norm = v_sub / n.v_scale;
+        a_norm = a_f / n.a_scale;
+        [Fn,h,p_I] = s32k_fwd_step(netF,x_norm,v_norm,a_norm,T_norm,i_act/single(1.6),h,p_I);
+    end
+
+    st_h(:,:,cid) = h;
+    st_prev(cid) = p_I;
+    st_I(cid) = i_act;
+    x_prevs(cid) = x_now;
+    v_prevs(cid) = v_now;
+    a_filts(cid) = a_f;
+
+    % Actual 4-corner damper force [N] (CarSim compression-positive sign) & actual current [A]
+    Fd_act(cid) = -Fn * n.f_scale;
+    I_act(cid) = i_act;
+
+    % 0 A and 1.6 A trial bounds from the updated hidden state snapshot (h, p_I)
+    f0 = -s32k_trial_mean(netF,x_norm,v_norm,a_norm,T_norm,single(0),h,p_I);
+    f16 = -s32k_trial_mean(netF,x_norm,v_norm,a_norm,T_norm,single(1),h,p_I);
     F_at0(cid) = f0;
     F_at16(cid) = f16;
     Flo(cid) = min(f0,f16);
     Fhi(cid) = max(f0,f16);
 end
+init_done = true;
 end
 
 function Fmean = s32k_trial_mean(netF,x_n,v_n,a_n,T_n,cand,h,prev_I) %#codegen

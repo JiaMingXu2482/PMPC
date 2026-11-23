@@ -33,9 +33,9 @@ cmpD = single([0;0;0;0]);
 cmpRD = single([50;-30;-50;30]);
 I_hist = single([0.4;0.4;0.4;0.4]);
 
-[SW,Fdes,Tb,Icmd,state1] = pmpc_s32k_step(meas_s,state_s,delta_d,t,Temp_C,cmpD,cmpRD,I_hist);
-fprintf('S32K_UNIT_OK SW=%.3f Fdes=[%.1f %.1f %.1f %.1f] Icmd=[%.2f %.2f %.2f %.2f]\n', ...
-    SW, Fdes(1),Fdes(2),Fdes(3),Fdes(4), Icmd(1),Icmd(2),Icmd(3),Icmd(4));
+[SW,Fdes,Tb,Icmd,Fd_act,I_act,state1] = pmpc_s32k_step(meas_s,state_s,delta_d,t,Temp_C,cmpD,cmpRD,I_hist);
+fprintf('S32K_UNIT_OK SW=%.3f Fdes=[%.1f %.1f %.1f %.1f] Fd_act=[%.1f %.1f %.1f %.1f] Icmd=[%.2f %.2f %.2f %.2f] I_act=[%.2f %.2f %.2f %.2f]\n', ...
+    SW, Fdes(1),Fdes(2),Fdes(3),Fdes(4), Fd_act(1),Fd_act(2),Fd_act(3),Fd_act(4), Icmd(1),Icmd(2),Icmd(3),Icmd(4), I_act(1),I_act(2),I_act(3),I_act(4));
 
 % 2. C code generation (already verified if pmpc_s32k_step.c exists)
 cgdir = fullfile(root,'slprj','s32k_codegen');
