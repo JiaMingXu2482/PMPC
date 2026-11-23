@@ -111,8 +111,6 @@ if nargin>=7
 else
     p=build_prediction(c,params,state.plan);
 end
-% --- CED-PMPC M2(b,c) (legacy archived gate) ------------------------------
-c = legacy_weights('ced_m2_gate', c, p, params, state, Np);
 % 3. 构造目标函数和约束，并生成符合条件时可回退使用的候选计划。
 [q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,params,state);
 % 4. 先使用逐步预瞄界；已知Md区间不相容时直接跳过该QP。
@@ -362,10 +360,9 @@ end
 % 候选零松弛残差：正值表示违反约束，负值表示安全余量。
 gamma=min(max(gamma,0),1);
 residual=A*[candidate;0;0;0;0;gamma]-b;
-F=max(.5*candidate'*H(1:nd,1:nd)*candidate+f(1:nd)'*candidate+e'*Q*e,0) ...
-    +Wb*gamma+rho_g*gamma^2;
-% 松弛权重与安全余量（论文 Controller A/B/C 使用固定 P.M.slack_w；其余历史分支收敛至 legacy_weights.m）
-[wr,wa,wl,we,margin]=legacy_weights('slack',c,P,residual,K,N,F,rho_g);
+margin=[-max(residual(6*K+4*N+1:6*K+10*N));-max(residual(6*K+(1:4*N)))];
+wr=P.M.slack_w(1); wa=P.M.slack_w(2);
+wl=P.M.slack_w(3); we=P.M.slack_w(4);
 f(nd+(1:4))=[wr;wa;wl;we];
 lbQ=[-duLimit;0;0;0;0;0]; ubQ=[duLimit;Inf;Inf;Inf;Inf;1];
 % gamma_on=false 时把 DB 缩放钉成 1（消融用：验证 gamma 缩放本身有没有贡献）。

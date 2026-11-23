@@ -3,17 +3,12 @@ function [Qn, Rn] = schedule_weights(c, P) %#codegen
 %   Controller A (Fixed-Weight Baseline): tti_on=false        -> Rn(2) = R_Mz0
 %   Controller B (Static Envelope)      : tti_on=true, static -> Rn(2) = R_Mz0 * 10^(-kappa*eta_B(rho0))
 %   Controller C (Coupled TTI)          : tti_on=true, ~static-> Rn(2) = R_Mz0 * 10^(-kappa*eta_C(TTI))
-%   Legacy controller==4 (Zhao-2026 C6) is delegated to legacy_weights_qr.
 
 Qn = P.M.Q_norm(:);
 Rn = P.M.R_norm(:);
 
 if isfield(P.M,'tti_on') && P.M.tti_on
-    % Guardrail: Paper Controller B/C path requires clean controller==1 and neutral legacy switches.
     assert(P.M.controller == 1, 'schedule_weights: TTI/static mode requires M.controller == 1');
-    assert(~(isfield(P.M,'ced_m2') && P.M.ced_m2), 'schedule_weights: TTI/static mode forbids M.ced_m2');
-    assert(~(isfield(P.M,'w_fixed') && P.M.w_fixed), 'schedule_weights: TTI/static mode forbids M.w_fixed');
-
     kap_tti = 1;
     if isfield(P.M,'kappa') && isfinite(P.M.kappa), kap_tti = P.M.kappa; end
     if isfield(P.M,'tti_static') && P.M.tti_static
@@ -35,9 +30,5 @@ if isfield(P.M,'tti_on') && P.M.tti_on
             c.v,c.delta,P.vehicle.mu,c.zeta(7),P,sm_t,tau_t,Th_t);
         Rn(2) = Rn(2) * 10^(-kap_tti*eta_t);
     end
-end
-
-if P.M.controller == 4
-    [Qn, Rn] = legacy_weights('c6_qr', c, P, Qn, Rn);
 end
 end
