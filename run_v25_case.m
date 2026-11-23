@@ -1,4 +1,6 @@
 function run_v25_case(prefix,scenario,speed,mu,cargo,mode)
+%RUN_V25_CASE  [ARCHIVED] Historical v25 runner for Controller A ('c1') and Controller B ('c2s').
+%   For unified paper reproduction of Controllers A / B / C, prefer run_paper_case.m.
 root='D:/OneDrive - mail.scut.edu.cn/Thesis/Code/Controller/EXP_DUALRES_TTI'; addpath(root); addpath(fullfile(root,'pmpc_core'),'-begin');
 assert(strcmpi(which('pmpc_step'),fullfile(root,'pmpc_core','pmpc_step.m')),'PATH_FAIL');
 outdir=fullfile(root,'PMPC_Results','EXP_DUALRES_TTI','v25_secant_vs_static'); if ~isfolder(outdir), mkdir(outdir); end

@@ -1,4 +1,6 @@
 function run_v26_case(prefix,scenario,speed,mu,cargo,mode)
+%RUN_V26_CASE  [ARCHIVED] Historical v26 runner for Controller C ('a').
+%   For unified paper reproduction of Controllers A / B / C, prefer run_paper_case.m.
 root='D:/OneDrive - mail.scut.edu.cn/Thesis/Code/Controller/EXP_DUALRES_TTI'; addpath(root); addpath(fullfile(root,'pmpc_core'),'-begin');
 assert(strcmpi(which('pmpc_step'),fullfile(root,'pmpc_core','pmpc_step.m')),'PATH_FAIL');
 outdir=fullfile(root,'PMPC_Results','EXP_DUALRES_TTI','v26_smooth_tti'); if ~isfolder(outdir), mkdir(outdir); end
