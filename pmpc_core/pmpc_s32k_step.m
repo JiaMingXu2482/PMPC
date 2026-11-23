@@ -307,31 +307,26 @@ for r_i = 1:(m+2*n)
     s2 = single(0);
     for c1 = 1:n, s2 = s2 + Aqp_buf(r_i,c1)*Aqp_buf(r_i,c1); end
     if s2 > single(0)
-        invn = single(1)/max(sqrt(s2), single(1e-6));
+        % Negate in-place (-A*x >= -b) so s32k_qpkwik reads Aqp_buf directly with ZERO 15.2 KB copy
+        invn = single(-1)/max(sqrt(s2), single(1e-6));
         for c1 = 1:n, Aqp_buf(r_i,c1) = Aqp_buf(r_i,c1)*invn; end
         bqp(r_i) = bqp(r_i)*invn;
+    else
+        bqp(r_i) = -bqp(r_i);
     end
 end
-[L,notPD] = chol(H,'lower');
-ok = false; z = zeros(n,1,'single');
-if notPD == 0
-    iA0 = logical(state.active_main(:));
-    if nnz(iA0) > n, iA0(:) = false; end
-    opts = mpcActiveSetOptions('DataType','single');
-    opts.MaxIterations = 50;
-    opts.ConstraintTolerance = single(1e-3);
-    opts.UseHessianAsInput = true;
-    opts.IntegrityChecks = false;
-    [y_sol,status,act] = mpcActiveSetSolver(H,f,Aqp_buf,bqp,zeros(0,n,'single'),zeros(0,1,'single'),iA0,opts);
+iA0 = logical(state.active_main(:));
+if nnz(iA0) > n, iA0(:) = false; end
+[y_sol,status,act] = s32k_qpkwik(H,f,Aqp_buf,bqp,iA0,int32(50),single(1e-3));
+ok = status > 0 && all(isfinite(y_sol));
+if ~ok && any(iA0)
+    [y_sol,status,act] = s32k_qpkwik(H,f,Aqp_buf,bqp,false(m+2*n,1),int32(50),single(1e-3));
     ok = status > 0 && all(isfinite(y_sol));
-    if ~ok && any(iA0)
-        [y_sol,status,act] = mpcActiveSetSolver(H,f,Aqp_buf,bqp,zeros(0,n,'single'),zeros(0,1,'single'),false(m+2*n,1),opts);
-        ok = status > 0 && all(isfinite(y_sol));
-    end
-    if ok
-        z = scale.*y_sol;
-        stateNext.active_main = act;
-    end
+end
+z = zeros(n,1,'single');
+if ok
+    z = scale.*y_sol;
+    stateNext.active_main = act;
 end
 du = zeros(3,1,'single');
 if ok
@@ -396,21 +391,13 @@ for j = 1:n
     end
 end
 norms = sqrt(sum(A.^2,2)); rowscale = max(norms,single(1e-6)); rowscale(norms==0) = single(1);
-A = bsxfun(@rdivide,A,rowscale); b = b./rowscale;
-[L,notPD] = chol(H,'lower');
-if notPD ~= 0, return; end
+A = -bsxfun(@rdivide,A,rowscale); b = -b./rowscale;
 iA0 = logical(activePrev(:)); iA0(norms==0) = false;
 if nnz(iA0) > n, iA0(:) = false; end
-opts = mpcActiveSetOptions('DataType','single');
-opts.MaxIterations = 30;
-opts.ConstraintTolerance = single(1e-3);
-opts.UseHessianAsInput = true;
-opts.IntegrityChecks = false;
-[y,status,act] = mpcActiveSetSolver(H,f,A,b,zeros(0,n,'single'),zeros(0,1,'single'),iA0,opts);
+[y,status,act] = s32k_qpkwik(H,f,A,b,iA0,int32(30),single(1e-3));
 ok = status > 0 && all(isfinite(y));
 if ~ok && any(iA0)
-    opts.MaxIterations = 30;
-    [y,status,act] = mpcActiveSetSolver(H,f,A,b,zeros(0,n,'single'),zeros(0,1,'single'),false(mtot,1),opts);
+    [y,status,act] = s32k_qpkwik(H,f,A,b,false(mtot,1),int32(30),single(1e-3));
     ok = status > 0 && all(isfinite(y));
 end
 if ok
