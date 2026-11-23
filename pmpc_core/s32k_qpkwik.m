@@ -15,7 +15,17 @@ if notPD ~= 0
     status = int32(-2);
     return;
 end
-Linv = L \ eye(n,'single');
+Linv = zeros(n,n,'single');
+for j = 1:n
+    Linv(j,j) = single(1) / L(j,j);
+    for i = (j+1):n
+        s = single(0);
+        for k = j:(i-1)
+            s = s - L(i,k)*Linv(k,j);
+        end
+        Linv(i,j) = s / L(i,i);
+    end
+end
 Hinv = Linv' * Linv;
 
 lam = zeros(m,1,'single');

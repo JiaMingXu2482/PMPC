@@ -37,15 +37,15 @@ end
 end
 
 function [Flo,Fhi,F_at0,F_at16,Fd_act,I_act] = s32k_damper_and_bounds_four(netF,t,Temp_C,cmpD,cmpRD,I_cmd_prev) %#codegen
-persistent st_h st_prev st_I x_prevs v_prevs a_filts init_done
-if isempty(init_done)
+persistent st_h st_prev st_I x_prevs v_prevs a_filts step_cnt
+if isempty(step_cnt)
     st_h = zeros(2,8,4,'single');
     st_prev = zeros(4,1,'single');
     st_I = zeros(4,1,'single');
     x_prevs = zeros(4,1,'single');
     v_prevs = zeros(4,1,'single');
     a_filts = zeros(4,1,'single');
-    init_done = false;
+    step_cnt = int32(0);
 end
 Flo = zeros(4,1,'single');
 Fhi = zeros(4,1,'single');
@@ -60,7 +60,8 @@ alpha_ir = coder.const(single(1 - exp(-0.001 / (0.010 / log(9)))));
 alpha_if = coder.const(single(1 - exp(-0.001 / (0.019 / log(9)))));
 n = netF.norm;
 T_norm = (Temp_C - n.t_ref) / n.t_scale;
-first_call = ~init_done;
+first_call = (step_cnt == int32(0));
+step_cnt = int32(1);
 
 for cid = 1:4
     x_now = n.x_ref - cmpD(cid);
@@ -129,7 +130,6 @@ for cid = 1:4
     Flo(cid) = min(f0,f16);
     Fhi(cid) = max(f0,f16);
 end
-init_done = true;
 end
 
 function Fmean = s32k_trial_mean(netF,x_n,v_n,a_n,T_n,cand,h,prev_I) %#codegen
@@ -180,8 +180,7 @@ y = single(0.5) + single(0.5)*s32k_fast_tanh(single(0.5)*x);
 end
 
 function [SW,Fdes,Tb,stateNext] = s32k_mpc_core(meas,W,P,Flo,Fhi,state,delta_d) %#codegen
-% Static working buffers so main QP arrays do not sit on the call stack simultaneously
-% with mpcActiveSetSolver's internal copies (keeps total RAM < 32 KB on 64 KB S32K144).
+% Static working buffers so main QP arrays live in .bss instead of on stack
 persistent Y_buf Aqp_buf
 if isempty(Y_buf)
     Y_buf = zeros(70,15,'single');
@@ -278,7 +277,14 @@ for c1 = 1:nd
 end
 Wb = M.Wb; rho_g = single(1e-4)*Wb;
 H(end,end) = single(2)*rho_g;
-H = single(0.5)*(H+H') + single(1e-4)*eye(n,'single');
+for c1 = 1:n
+    for c2 = (c1+1):n
+        h_avg = single(0.5) * (H(c1,c2) + H(c2,c1));
+        H(c1,c2) = h_avg;
+        H(c2,c1) = h_avg;
+    end
+    H(c1,c1) = H(c1,c1) + single(1e-4);
+end
 f(nd+(1:4)) = M.slack_w(:);
 f(end) = Wb;
 
@@ -344,12 +350,27 @@ for j = 1:Np
     Aqp_buf(r+1,1:nd) = -AI(row,:); bqp(r+1) = Ut(row)-Mdlo;
 end
 lbQ = [-duLimit;zeros(5,1,'single')];
-ubQ = [duLimit;inf(4,1,'single');single(1)];
+ubQ = [duLimit;single(1e20)*ones(4,1,'single');single(1)];
 % Inline scaling + solve on Aqp_buf directly (no 15.2 KB copy into helper function)
-dH = diag(H);
-scale = single(1)./sqrt(max(dH, single(1)));
-f = scale.*f;
-H = (scale*scale').*H + single(1e-5)*eye(n,'single'); H = single(0.5)*(H+H');
+scale = zeros(n,1,'single');
+for c1 = 1:n
+    scale(c1) = single(1) / sqrt(max(H(c1,c1), single(1)));
+    f(c1) = scale(c1) * f(c1);
+end
+for c1 = 1:n
+    sc1 = scale(c1);
+    for c2 = 1:n
+        H(c1,c2) = H(c1,c2) * sc1 * scale(c2);
+    end
+end
+for c1 = 1:n
+    for c2 = (c1+1):n
+        h_avg = single(0.5) * (H(c1,c2) + H(c2,c1));
+        H(c1,c2) = h_avg;
+        H(c2,c1) = h_avg;
+    end
+    H(c1,c1) = H(c1,c1) + single(1e-5);
+end
 for c1 = 1:n
     sc = scale(c1);
     for r_i = 1:m
@@ -357,10 +378,10 @@ for c1 = 1:n
     end
 end
 for j = 1:n
-    if isfinite(lbQ(j))
+    if abs(lbQ(j)) < single(1e10)
         Aqp_buf(m+j,j) = single(-1); bqp(m+j) = -lbQ(j)/scale(j);
     end
-    if isfinite(ubQ(j))
+    if abs(ubQ(j)) < single(1e10)
         Aqp_buf(m+n+j,j) = single(1); bqp(m+n+j) = ubQ(j)/scale(j);
     end
 end
@@ -379,10 +400,10 @@ end
 iA0 = logical(state.active_main(:));
 if nnz(iA0) > n, iA0(:) = false; end
 [y_sol,status,act] = s32k_qpkwik(H,f,Aqp_buf,bqp,iA0,int32(50),single(1e-3));
-ok = status > 0 && all(isfinite(y_sol));
+ok = status > 0;
 if ~ok && any(iA0)
     [y_sol,status,act] = s32k_qpkwik(H,f,Aqp_buf,bqp,false(m+2*n,1),int32(50),single(1e-3));
-    ok = status > 0 && all(isfinite(y_sol));
+    ok = status > 0;
 end
 z = zeros(n,1,'single');
 if ok
@@ -407,7 +428,6 @@ SW = stateNext.sw_prev + min(max(SW_raw-stateNext.sw_prev,-max_step),max_step);
 stateNext.sw_prev = SW;
 
 B_br = [V.tf/2*cos(delta_cmd)-V.lf*sin(delta_cmd), V.tr/2, -V.tf/2*cos(delta_cmd)-V.lf*sin(delta_cmd), -V.tr/2]/V.rt;
-G_br = diag((single(1)./(V.rt*V.mu*Fz)).^2);
 bMax = V.rt*sqrt(max((V.mu*Fz).^2-(Cf*alpha(1)*single(0.5)).^2,single(0)));
 prev_b = min(max(stateNext.brake_prev,single(0)),bMax);
 kd = single(0.003)*(V.tf/V.rt)^2;
@@ -415,7 +435,11 @@ if abs(u(2)) <= single(1)
     stateNext.brake_prev = max(prev_b - single(2e4)*M.Ts_exec, single(0));
     stateNext.active_brake = false(8,1);
 else
-    Hb = single(2)*(B_br'*B_br + single(0.1)*G_br + kd*eye(4,'single'));
+    Hb = single(2)*(B_br'*B_br);
+    for ii = 1:4
+        gbr_i = (single(1)/(V.rt*V.mu*Fz(ii)))^2;
+        Hb(ii,ii) = Hb(ii,ii) + single(2)*(single(0.1)*gbr_i + kd);
+    end
     fb = single(-2)*(B_br'*u(2) + kd*prev_b);
     Ab = zeros(8,4,'single'); bb = ones(8,1,'single');
     [T,okb,stateNext.active_brake] = s32k_solve_inplace(Hb,fb,Ab,bb,zeros(4,1,'single'),bMax,0,stateNext.active_brake);
@@ -425,7 +449,10 @@ Tb = stateNext.brake_prev;
 
 prev_d = min(max(stateNext.damper_prev,lo),hi);
 span = max(hi-lo,single(1)); w = (mean(span)./span).^2; w = w/mean(w);
-Hd = single(2)*(Bd*Bd' + single(0.005)*diag(w) + single(0.05)*eye(4,'single'));
+Hd = single(2)*(Bd*Bd');
+for ii = 1:4
+    Hd(ii,ii) = Hd(ii,ii) + single(2)*(single(0.005)*w(ii) + single(0.05));
+end
 fd = single(-2)*(Bd*u(3) + single(0.05)*prev_d);
 Ad = zeros(8,4,'single'); bd = ones(8,1,'single');
 [F,okd,stateNext.active_damper] = s32k_solve_inplace(Hd,fd,Ad,bd,lo,hi,0,stateNext.active_damper);
@@ -436,18 +463,35 @@ end
 function [x,ok,activeNext] = s32k_solve_inplace(H,f,A,b,lb,ub,m,activePrev) %#codegen
 n = coder.const(size(H,1)); mtot = coder.const(size(A,1));
 x = zeros(n,1,'single'); ok = false; activeNext = false(mtot,1);
-dH = diag(H);
-scale = single(1)./sqrt(max(dH, single(1e-6)));
-f = scale.*f;
-H = (scale*scale').*H; H = single(0.5)*(H+H');
-if m > 0
-    A(1:m,:) = bsxfun(@times,A(1:m,:),scale');
+scale = zeros(n,1,'single');
+for j = 1:n
+    scale(j) = single(1) / sqrt(max(H(j,j), single(1e-6)));
+    f(j) = scale(j) * f(j);
 end
 for j = 1:n
-    if isfinite(lb(j))
+    for k = 1:n
+        H(j,k) = H(j,k) * scale(j) * scale(k);
+    end
+end
+for j = 1:n
+    for k = (j+1):n
+        h_avg = single(0.5) * (H(j,k) + H(k,j));
+        H(j,k) = h_avg;
+        H(k,j) = h_avg;
+    end
+end
+if m > 0
+    for j = 1:n
+        for r_i = 1:m
+            A(r_i,j) = A(r_i,j) * scale(j);
+        end
+    end
+end
+for j = 1:n
+    if abs(lb(j)) < single(1e10)
         A(m+j,j) = single(-1); b(m+j) = -lb(j)/scale(j);
     end
-    if isfinite(ub(j))
+    if abs(ub(j)) < single(1e10)
         A(m+n+j,j) = single(1); b(m+n+j) = ub(j)/scale(j);
     end
 end
@@ -456,10 +500,10 @@ A = -bsxfun(@rdivide,A,rowscale); b = -b./rowscale;
 iA0 = logical(activePrev(:)); iA0(norms==0) = false;
 if nnz(iA0) > n, iA0(:) = false; end
 [y,status,act] = s32k_qpkwik(H,f,A,b,iA0,int32(30),single(1e-3));
-ok = status > 0 && all(isfinite(y));
+ok = status > 0;
 if ~ok && any(iA0)
     [y,status,act] = s32k_qpkwik(H,f,A,b,false(mtot,1),int32(30),single(1e-3));
-    ok = status > 0 && all(isfinite(y));
+    ok = status > 0;
 end
 if ok
     x = scale.*y;
@@ -472,7 +516,7 @@ V = P.vehicle; N = coder.const(N);
 nw = size(W,1);
 start = min(max(round(prev),single(1)),single(nw-1));
 stop = min(single(nw),start+single(80));
-best = single(Inf); idx = start;
+best = single(1e30); idx = start;
 for k = start:stop
     d = (W(k,2)-m.X)^2 + (W(k,3)-m.Y)^2;
     if d < best, best = d; idx = k; end
@@ -513,14 +557,17 @@ end
 
 function [F,C] = s32k_tire(T,alpha,Fz) %#codegen
 z = min(max(Fz,T.fzlo),T.fzhi);
-C = max(Fz,single(0))*(T.cq(1)*z^2 + T.cq(2)*z + T.cq(3));
-peak = max(max(Fz,single(0))*(T.mq(1)*z^2 + T.mq(2)*z + T.mq(3)), single(1));
+z2 = z*z;
+C = max(Fz,single(0))*(T.cq(1)*z2 + T.cq(2)*z + T.cq(3));
+peak = max(max(Fz,single(0))*(T.mq(1)*z2 + T.mq(2)*z + T.mq(3)), single(1));
 t = tan(min(max(alpha,single(-1.4)),single(1.4)));
 if abs(t) >= single(3)*peak/C
     F = -peak*sign(t); C = single(0);
 else
-    F = -C*t + C^2/(single(3)*peak)*abs(t)*t - C^3/(single(27)*peak^2)*t^3;
-    C = (-C + single(2)*C^2/(single(3)*peak)*abs(t) - C^3/(single(9)*peak^2)*t^2)*(single(1)+t^2);
+    t2 = t*t; t3 = t2*t;
+    C2 = C*C; C3 = C2*C; peak2 = peak*peak;
+    F = -C*t + C2/(single(3)*peak)*abs(t)*t - C3/(single(27)*peak2)*t3;
+    C = (-C + single(2)*C2/(single(3)*peak)*abs(t) - C3/(single(9)*peak2)*t2)*(single(1)+t2);
 end
 end
 
