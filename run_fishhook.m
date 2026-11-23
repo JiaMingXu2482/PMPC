@@ -183,7 +183,8 @@ addpath(fullfile(root,'nlcsnn'),'-begin');
 clear functions;
 clear pmpc_init pmpc_bus pmpc_step pmpc_preview prepare_step ...
       build_prediction force_bounds_four force_bounds_impl_10ms ...
-      inv_current_impl_10ms fwd_mf_impl curr_dyn_impl lon_arbitrate func_ZengRho;
+      inv_current_impl_10ms fwd_mf_impl curr_dyn_impl lon_arbitrate ...
+      func_ZengRho tti_eval rho0_static schedule_weights legacy_weights;
 if opts.rebuild
     slxc = fullfile(root,[mdl '.slxc']);
     if isfile(slxc), delete(slxc); end
