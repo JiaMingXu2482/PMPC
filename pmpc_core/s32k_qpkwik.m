@@ -285,7 +285,7 @@ for i = 1:n
         for k = (nA+1):n
             s = s + TL(i,k)*TL(j,k);
         end
-        H(i,j) = s;
+        H(i,j) = -s;
     end
 end
 for i = 1:n

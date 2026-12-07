@@ -11,17 +11,21 @@ switch upper(strtrim(char(controller_id)))
         opts.tti_on     = false;
         opts.tti_static = false;
     case {'B','C2','C2S'}
-        % Controller B: static three-term envelope adaptive (eta_B(rho0), Eq. 27)
-        opts.tti_on     = true;
-        opts.tti_static = true;
-        opts.kappa      = 1;
+        % Controller B: static three-term envelope adaptive + SymLPF30 (identical mapping/filter to C)
+        opts.tti_on      = true;
+        opts.tti_static  = true;
+        opts.tti_smooth  = 0;
+        opts.tti_lpf_tau = 0.030;
+        opts.kappa       = 1;
     case {'C','PROP','A_V26'}
-        % Controller C: proposed coupled 4-state nonlinear Fiala TTI + Gaussian kernel
-        opts.tti_on     = true;
-        opts.tti_static = false;
-        opts.tti_smooth = 1;
-        opts.tti_tau    = 0.20;
-        opts.kappa      = 1;
+        % Controller C: proposed coupled 4-state nonlinear Fiala TTI (Md=0) + Lin + SymLPF30
+        opts.tti_on      = true;
+        opts.tti_static  = false;
+        opts.tti_smooth  = 0;
+        opts.tti_lpf_tau = 0.030;
+        opts.tti_md_mode = 1;
+        opts.tti_tau     = 0.20;
+        opts.kappa       = 1;
     otherwise
         error('paper_controller_cfg: unknown controller_id ''%s'' (expected A, B, or C)', char(controller_id));
 end

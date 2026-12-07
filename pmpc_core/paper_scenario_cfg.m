@@ -5,11 +5,13 @@ function opts = paper_scenario_cfg(scenario, mu, cargo, opts)
 if nargin < 4 || isempty(opts), opts = struct(); end
 switch lower(strtrim(char(scenario)))
     case 'dlc'
-        opts.Q_norm  = [0;0;10;0;50;20;0];
-        opts.R_norm  = [100;200;0.1];
-        opts.slack_w = 2000*ones(4,1);
-        opts.Wb      = 10;
-        opts.tau_d   = 1e-4;
+        opts.Q_norm        = [0;0;10;0;50;20;0];
+        opts.R_norm        = [100;200;0.1];
+        opts.slack_w       = 2000*ones(4,1);
+        opts.Wb            = 10;
+        opts.tau_d         = 1e-4;
+        opts.preview_L     = 0;
+        opts.preview_alpha = 0;
         if nargin >= 2 && isfinite(mu)
             opts.mu = mu;
         end
@@ -21,6 +23,11 @@ switch lower(strtrim(char(scenario)))
         opts.preview_L     = 0;
         opts.preview_alpha = 0;
         opts.afs_on        = false;
+        if nargin >= 2 && isfinite(mu)
+            opts.mu = mu;
+        else
+            opts.mu = 0.90;
+        end
         if nargin >= 3 && isfinite(cargo)
             opts.cargo = cargo;
         end

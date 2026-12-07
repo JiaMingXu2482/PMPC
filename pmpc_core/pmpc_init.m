@@ -32,14 +32,14 @@ end
 M.tau_mz = 0.2;                 % 横摆力矩全量程建立时间 [s]
 
 %% 3. 悬架系统响应参数
-M.tau_d = 0.01;                 % 命令到实际 Md 的等效一阶时间常数 [s]
+M.tau_d = 1e-4;                 % 上层 MPC 不补偿 CDC 滞后（1e-4 s 等效瞬时建立）
 M.tau_md = 0.1;                 % Md 命令全范围变化时间 [s]
 M.tau_lead = 0;                 % CDC 时滞补偿的超前时间 [s]，0=不补偿
 % CDC 执行器实现：1=连续（逆模型跟踪 Fdes）；2=SH 开关（按阻尼力/车身速度符号给 0/1.6 A）
 M.cdc_mode = 1;
-% 预瞄力界参数：L 是取运动状态的时间偏移，不再叠加为动力学纯延迟。
-M.preview_L = 0.03;             % [s] 暂定生效时刻，未辨识；范围 0 <= L <= Ts
-M.preview_alpha = 1;          % 当前/预瞄力区间混合：0 关闭，0.5 折中，1 全预瞄
+% 预瞄力界已简化删除（全篇与 HIL 统一采用当前隐状态 10 ms 试算力界零阶保持）。
+M.preview_L = 0;                % [s] 统一关闭预瞄力界（原 0.03 s 已废弃）
+M.preview_alpha = 0;            % 当前/预瞄力区间混合：0 统一关闭
 M.bounds_keep = 1.0;            % 区间半宽保留比例；1 不另加未经标定的收缩
 
 %% 4. 车辆参数
@@ -133,10 +133,12 @@ M.steer_ext = false;
 % 控制器：1=MPC（固定权重），2=ZENG 2025（稳定性权重调度），3=Proposed（余量分层松弛）
 M.controller = 1;               % 默认 MPC；Proposed 需显式传 3
 M.tti_on = false;               % Step 5：TTI 风险驱动 R_Mz
-M.kappa = 1;                    % R_Mz = R_Mz0*10^(-kappa*eta)
+M.kappa = 1;                    % Route II: R_delta = R_delta0*10^(+kappa*eta), R_Mz = R_Mz0*10^(-kappa*eta)
 M.tti_static = false;           % v25 C2-Static (Controller B): eta from rho0, not TTI
-M.tti_smooth = 0;               % v26: 0=v12, 1=standard Gaussian (Controller C), 2=compact Gaussian
-M.tti_tau = 0.20;               % v26 smoothing kernel width [s]
+M.tti_smooth = 0;               % 0=discrete linear [0.10,0.40], 1=Gaussian, 2=compact Gaussian
+M.tti_lpf_tau = 0.030;          % Shared symmetric 30 ms LPF on eta_raw (Controllers B & C)
+M.tti_md_mode = 1;              % 1=Md=0 open-loop TTI (unified with Mz=0), 0=legacy frozen Md=s
+M.tti_tau = 0.20;               % v26 smoothing kernel width [s] (for legacy tti_smooth=1/2)
 M.tti_horizon = 1.0;            % TTI 前向积分时域上限 [s]
 M.tti_rho_I0 = 0.70;            % Controller B 静态风险比起始阈值 (Eq. 27)
 M.tti_rho_dI = 0.30;            % Controller B 静态风险比过渡区宽度 (Eq. 27)
@@ -170,6 +172,7 @@ M.margin_mode = 1;
 %   5 = Smith 式超前反馈：把送入 MPC 的 Md 状态前推 M.tau_lead_eff 秒（缺省取 tau_d）
 % 另：M.tau_lead_eff 只在 mode 5 下起作用。
 M.tau_d_mode = 1;
+M.tau_d = 1e-4;                      % 上层 MPC 不补偿 CDC 滞后（1e-4 s 等效瞬时建立）
 
 %% 5. 参考轨迹
 % 仅决定使用哪条参考路径，不改变 PMPC 算法。
@@ -317,9 +320,7 @@ switch maneuver
         Road.mu = 0.9;
         M.afs_on = false;        % 控制器不控前轮转角
         M.steer_ext = true;      % CarSim 开环转动机器人给 SW，Simulink 只给 AFS 增量
-        % CDC 时滞口径（默认 no-comp 基准）：
-        %   预测模型认为阻尼力瞬时建立（tau_d 取极小正值，避免 1/tau_d 发散），
-        %   力界不预瞄（preview_L=0、preview_alpha=0）。
+        % CDC 时滞口径（上层 MPC 取 1e-4 s 等效瞬时建立；真实 10/19 ms 线圈滞后由被控对象 curr_dyn_impl 体现）：
         % comp25 由 run_fishhook 覆盖为 tau_d=0.025、preview_L=0.025、
         % preview_alpha=1。
         M.tau_d = 1e-4;
@@ -404,15 +405,8 @@ Reftraj(:,7) = station;
 assert(all(isfinite(Reftraj(:))) && all(diff(station)>0), ...
     '参考轨迹包含无效数据或非递增弧长');
 
-%% 6b. 时延补偿只属于 Proposed（controller 3）
-% tau_d 是预测模型里"力矩命令 -> 实际力矩"的一阶时间常数：
-%   tau_d = 1e-4  -> 认为阻尼力瞬时建立（不建模时延，无补偿）
-%   tau_d >> 0    -> 预测模型知道力要慢慢建立，控制器会提前给力（补偿）
-% MPC 和 ZENG 不应该有这个能力，否则它们也在偷偷补偿，对比就不公平。
-% 各工况 case 里给 Proposed 的 tau_d 保留；这里把 MPC/ZENG 统一压到 1e-4。
-if M.controller~=3
-    M.tau_d = 1e-4;
-end
+%% 6b. 物理 CDC 响应时间常数（Controllers A / B / C 共用）
+% 各工况由 paper_scenario_cfg.m 统一设为 M.tau_d = 1e-4 s（上层 MPC 采用瞬时 CDC 口径；真实 10/19 ms 线圈滞后在 pmpc_mil.slx 中通过 curr_dyn_impl.m 体现）。
 
 %% 7. 道路共享参数
 Road.width = 3.5;                % 道路/车道宽度 [m]

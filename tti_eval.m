@@ -1,11 +1,13 @@
-function [TTI,TTI_yaw,TTI_roll,eta,eta_yaw,rho0] = tti_eval(beta,r,phi,p,Vx,delta,mu,s,P,tti_smooth,tti_tau,T_horizon) %#codegen
-%TTI_EVAL  v26 single-loop 4-state nonlinear Fiala TTI (v12 dynamics).
-%   tti_smooth=0: v12 discrete first-crossing and linear [0.10,0.40] eta.
+function [TTI,TTI_yaw,TTI_roll,eta,eta_yaw,rho0] = tti_eval(beta,r,phi,p,Vx,delta,mu,s,P,tti_smooth,tti_tau,T_horizon,md_mode) %#codegen
+%TTI_EVAL  v26 single-loop 4-state nonlinear Fiala TTI (unified Md=0 open-loop dynamics).
+%   tti_smooth=0: discrete first-crossing + linear [0.10, 0.40] eta (default).
 %   tti_smooth=1: sub-step linear crossing + exp(-0.5*(TTI/tau)^2).
 %   tti_smooth=2: sub-step linear crossing + exp(-(TTI/tau)^2).
-%   delta_dot=0, frozen Md=s, static axle loads. rho0 is the v12 static envelope.
+%   md_mode=1 (default): Md = 0 (unassisted open-loop instability time, unified with Mz = 0).
+%   md_mode=0: legacy frozen Md = s.
 DT=0.01; NMAX=100; T_TH=0.40; T_MIN=0.10;
 if nargin<12||isempty(T_horizon), T_horizon=1.0; end
+if nargin<13||isempty(md_mode), md_mode=1; end
 T_horizon=min(max(T_horizon,DT),1.0);
 V=P.vehicle; Vx=max(abs(Vx),1.0);
 mu=min(max(mu,0.05),1.2);
@@ -16,8 +18,13 @@ kap=2/(V.m*V.g*V.tf);
 alpha_r0=beta-V.lr*r/Vx;
 rho0=max(abs(alpha_r0)/max(ar_lim,1e-9),abs(r)/max(r_lim,1e-9));
 d=min(max(delta,-.60),.60);
+if md_mode==1
+    s_eff=0;
+else
+    s_eff=s;
+end
 ay0=lat_accel(beta,r,d,Vx,mu,V,Fz_f,Fz_r);
-LTR0=kap*((V.m*V.h_TL-V.ms*V.h_S2R)*ay0+V.Kt*phi+s);
+LTR0=kap*((V.m*V.h_TL-V.ms*V.h_S2R)*ay0+V.Kt*phi+s_eff);
 yaw_prev=max(abs(alpha_r0)/max(ar_lim,1e-9),abs(r)/max(r_lim,1e-9));
 roll_prev=abs(LTR0)/0.80;
 TTI_yaw=T_horizon; TTI_roll=T_horizon;
@@ -31,14 +38,14 @@ for k=1:NMAX
     af=b+V.lf*rr/Vx-d; ar=b-V.lr*rr/Vx;
     Fyf=fiala(af,abs(V.CafHat),mu,Fz_f); Fyr=fiala(ar,abs(V.CarHat),mu,Fz_r);
     ay=(Fyf*cos(d)+Fyr)/V.m;
-    p_dot=((V.ms*V.g*V.h_S2R-V.Kt)*ph+V.ms*V.h_S2R*ay-s)/V.Ix;
+    p_dot=((V.ms*V.g*V.h_S2R-V.Kt)*ph+V.ms*V.h_S2R*ay-s_eff)/V.Ix;
     ph=ph+DT*pp; pp=pp+DT*p_dot;
     dVy=ay-Vx*rr;
     b=b+DT*(dVy/Vx);
     rr=rr+DT*((V.lf*Fyf*cos(d)-V.lr*Fyr)/V.Iz);
     ar=b-V.lr*rr/Vx;
     yaw_new=max(abs(ar)/max(ar_lim,1e-9),abs(rr)/max(r_lim,1e-9));
-    LTR=kap*((V.m*V.h_TL-V.ms*V.h_S2R)*ay+V.Kt*ph+s);
+    LTR=kap*((V.m*V.h_TL-V.ms*V.h_S2R)*ay+V.Kt*ph+s_eff);
     roll_new=abs(LTR)/0.80;
     if TTI_yaw>=T_horizon && yaw_new>=1
         if tti_smooth==0

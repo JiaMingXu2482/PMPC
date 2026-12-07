@@ -47,6 +47,21 @@ if strcmpi(which,'disc')
 end
 
 S = build_cases(cfg);
+if strcmpi(which,'mil')
+    fig_tti_discriminant(cfg,S);
+    fig_dlc_xy(cfg,S(2),'fig_dlc100_xy',[-0.6 5.6]);
+    fig_dlc_ey(cfg,S(2),'fig_dlc100_ey',[-0.85 0.85]);
+    fig_dlc_mz(cfg,S(2),'fig_dlc100_mz',[-4.5 4.5]);
+    fig_dlc_eta(cfg,S(2),'fig_dlc100_eta');
+    fig_fh_ltr(cfg,S(3),'fig_fh_ltr');
+    fig_fh_roll(cfg,S(3),'fig_fh_roll',[-6 6]);
+    fig_fh_mz(cfg,S(3),'fig_fh_mz',[-10 10]);
+    fig_fh_md(cfg,S(3),'fig_fh_md',[-6.5 4.5]);
+    fig_fh_eta(cfg,S(3),'fig_fh_eta');
+    fig_alloc(cfg,S(3),'fig_fh_tb4','tb',[-0.1 2.35],'full');
+    fig_alloc(cfg,S(3),'fig_fh_fd4','fd',[-2.6 5.8],'full');
+    fprintf('MIL_REV_DONE\n'); diary off; return;
+end
 for k = 1:numel(S)
     fprintf('case %-6s mu=%.2f N(A/B/C)=%d/%d/%d etaB=[%.3f %.3f] etaC=[%.3f %.3f]\n', ...
         S(k).id, S(k).mu, numel(S(k).A.t), numel(S(k).B.t), numel(S(k).C.t), ...
@@ -68,19 +83,19 @@ fig_alloc(cfg,S(1),'fig_dlc80_tb4','tb',[0 0.8]);
 fig_alloc(cfg,S(1),'fig_dlc80_fd4','fd',[-2 2]);
 
 % ---- C: DLC100-mu0.85 ---------------------------------------------------
-fig_dlc_xy(cfg,S(2),'fig_dlc100_xy',[-4 5]);
-fig_dlc_ey(cfg,S(2),'fig_dlc100_ey',[-1 1]);
-fig_dlc_mz(cfg,S(2),'fig_dlc100_mz',[-8 8]);
+fig_dlc_xy(cfg,S(2),'fig_dlc100_xy',[-0.6 5.6]);
+fig_dlc_ey(cfg,S(2),'fig_dlc100_ey',[-0.85 0.85]);
+fig_dlc_mz(cfg,S(2),'fig_dlc100_mz',[-4.5 4.5]);
 fig_dlc_eta(cfg,S(2),'fig_dlc100_eta');
 
 % ---- D: FishHook80-c170 (7 half-column figures) -------------------------
 fig_fh_ltr(cfg,S(3),'fig_fh_ltr');
-fig_fh_roll(cfg,S(3),'fig_fh_roll',[-13 13]);
+fig_fh_roll(cfg,S(3),'fig_fh_roll',[-6 6]);
 fig_fh_mz(cfg,S(3),'fig_fh_mz',[-10 10]);
-fig_fh_md(cfg,S(3),'fig_fh_md',[-8 8]);
+fig_fh_md(cfg,S(3),'fig_fh_md',[-6.5 4.5]);
 fig_fh_eta(cfg,S(3),'fig_fh_eta');
-fig_alloc(cfg,S(3),'fig_fh_tb4','tb',[0 3.3]);
-fig_alloc(cfg,S(3),'fig_fh_fd4','fd',[-3 6]);
+fig_alloc(cfg,S(3),'fig_fh_tb4','tb',[-0.1 2.35],'full');
+fig_alloc(cfg,S(3),'fig_fh_fd4','fd',[-2.6 5.8],'full');
 
 write_readme(cfg);
 fprintf('TEX_TTI_FIGS_DONE\n');
@@ -90,15 +105,15 @@ end
 % ====================================================================== cfg
 function cfg = config()
 cfg.font = 'Times New Roman';
-cfg.fs.label = 6.0;
-cfg.fs.tick  = 5.5;
-cfg.fs.leg   = 4.8;
-cfg.token    = [9 4];
-cfg.canvas.half = [4.34 3.44];
-cfg.canvas.full = [8.89 3.40];
+cfg.fs.label = 6.5;
+cfg.fs.tick  = 6.0;
+cfg.fs.leg   = 5.0;
+cfg.token    = [10 4];
+cfg.canvas.half = [4.34 3.28];
+cfg.canvas.full = [8.89 4.45];
 cfg.canvas.disc = [16.0 6.0];
-cfg.axes.half   = [0.95 0.76 3.20 2.55];      % cm, 1.25:1
-cfg.axes.full   = [1.05 0.80 7.50 2.25];      % cm (unused)
+cfg.axes.half   = [0.88 0.72 3.28 2.30];      % cm, half-column
+cfg.axes.full   = [1.18 0.85 7.45 3.30];      % cm full-column
 cfg.col.A   = [0.28 0.28 0.28];
 cfg.col.B   = [0.90 0.45 0.05];
 cfg.col.C   = [0.635 0.078 0.184];
@@ -108,8 +123,12 @@ cfg.ls.A = '--'; cfg.ls.B = '-.'; cfg.ls.C = '-';
 cfg.nm.A = 'Controller A';
 cfg.nm.B = 'Controller B';
 cfg.nm.C = 'Controller C';
-cfg.lw.A = 0.70; cfg.lw.B = 0.70; cfg.lw.C = 0.80;
-cfg.lw.ref = 0.50; cfg.lw.bnd = 0.50; cfg.lw.zero = 0.50; cfg.lw.frame = 0.45;
+cfg.lw.A = 0.75; cfg.lw.B = 0.75; cfg.lw.C = 0.85;
+cfg.fsFull = struct('label',8.0,'tick',7.5,'leg',6.5);
+cfg.tokenFull = [14 5];
+cfg.lwFull = struct('A',0.85,'B',0.85,'C',1.05);
+cfg.lwFrameFull = 0.55;
+cfg.lw.ref = 0.85; cfg.lw.bnd = 0.60; cfg.lw.zero = 0.45; cfg.lw.frame = 0.50;
 cfg.wheel.col = {[0.00 0.20 0.50],[0.90 0.45 0.00], ...
                  [0.55 0.05 0.10],[0.00 0.35 0.15]};
 cfg.wheel.ls  = {'-','-.','--',':'};
@@ -117,14 +136,19 @@ cfg.wheel.nm  = {'FL','FR','RL','RR'};
 cfg.wheel.lw  = 0.70;
 end
 
-function w = widths(cfg,kind) %#ok<INUSD>
-w = cfg.lw;
+function w = widths(cfg,kind)
+if strcmpi(kind,'full'), w = cfg.lwFull; else, w = cfg.lw; end
 end
 
 % ------------------------------------------------------------------ helpers
 function h = newFig(cfg,kind)
 wh = cfg.canvas.(kind); ap = cfg.axes.(kind);
-h.kind = kind; h.size = wh;
+if strcmpi(kind,'full')
+    fs = cfg.fsFull; tok = cfg.tokenFull; lwf = cfg.lwFrameFull;
+else
+    fs = cfg.fs; tok = cfg.token; lwf = cfg.lw.frame;
+end
+h.kind = kind; h.size = wh; h.fs = fs; h.token = tok;
 h.f = figure('Units','centimeters','Position',[2 2 wh(1) wh(2)], ...
              'Color','w','Visible','off');
 bg = axes('Parent',h.f,'Units','normalized','Position',[0 0 1 1], ...
@@ -135,14 +159,14 @@ h.ax = axes('Parent',h.f,'Units','normalized', ...
             'Position',[ap(1)/wh(1), ap(2)/wh(2), ap(3)/wh(1), ap(4)/wh(2)], ...
             'Box','on');
 hold(h.ax,'on'); grid(h.ax,'on');
-set(h.ax,'FontName',cfg.font,'FontSize',cfg.fs.tick,'TickDir','in', ...
-    'LineWidth',cfg.lw.frame,'GridAlpha',0.18,'GridLineStyle',':');
+set(h.ax,'FontName',cfg.font,'FontSize',fs.tick,'TickDir','in', ...
+    'LineWidth',lwf,'GridAlpha',0.18,'GridLineStyle',':');
 h.cfg = cfg;
 end
 
 function h = newFigDisc(cfg,pos)
 wh = cfg.canvas.disc;
-h.kind = 'disc'; h.size = wh;
+h.kind = 'disc'; h.size = wh; h.fs = cfg.fs; h.token = cfg.token;
 h.f = figure('Units','centimeters','Position',[2 2 wh(1) wh(2)], ...
              'Color','w','Visible','off');
 bg = axes('Parent',h.f,'Units','normalized','Position',[0 0 1 1], ...
@@ -153,19 +177,120 @@ h.ax = axes('Parent',h.f,'Units','normalized', ...
             'Position',[pos(1)/wh(1), pos(2)/wh(2), pos(3)/wh(1), pos(4)/wh(2)], ...
             'Box','on');
 hold(h.ax,'on'); grid(h.ax,'on');
-set(h.ax,'FontName',cfg.font,'FontSize',cfg.fs.tick,'TickDir','in', ...
-    'LineWidth',cfg.lw.frame,'GridAlpha',0.18,'GridLineStyle',':');
+set(h.ax,'FontName',cfg.font,'FontSize',fs.tick,'TickDir','in', ...
+    'LineWidth',lwf,'GridAlpha',0.18,'GridLineStyle',':');
 h.cfg = cfg;
 end
 
 function saveFig(h, name)
-cfg = h.cfg; f = h.f;
+cfg = h.cfg; f = h.f; wh = h.size;
 set(findall(f,'-property','FontName'),'FontName',cfg.font);
+set(f,'PaperUnits','centimeters','PaperSize',wh, ...
+    'PaperPosition',[0 0 wh],'PaperPositionMode','manual');
+if isappdata(f,'paperLegend')
+    lg = getappdata(f,'paperLegend'); loc = getappdata(f,'paperLegendLoc');
+    if isvalid(lg)
+        for kk = 1:2
+            drawnow;
+            ap = get(h.ax,'Position'); lp = get(lg,'Position');
+            switch lower(loc)
+                case 'northwest', lp(1)=ap(1);          lp(2)=ap(2)+ap(4)-lp(4);
+                case 'northeast', lp(1)=ap(1)+ap(3)-lp(3); lp(2)=ap(2)+ap(4)-lp(4);
+                case 'southwest', lp(1)=ap(1);          lp(2)=ap(2);
+                case 'southeast', lp(1)=ap(1)+ap(3)-lp(3); lp(2)=ap(2);
+            end
+            set(lg,'Position',lp);
+        end
+        try, uistack(lg,'top'); catch, end
+        drawnow;
+    end
+end
 savefig(f, fullfile(cfg.out, [name '.fig']));
-exportgraphics(f, fullfile(cfg.out, [name '.pdf']), 'ContentType','vector');
-exportgraphics(f, fullfile(cfg.out, [name '.png']), 'Resolution',300);
+print(f, fullfile(cfg.out, [name '.pdf']), '-dpdf','-vector');
+print(f, fullfile(cfg.out, [name '.png']), '-dpng','-r300');
 close(f);
 fprintf('SAVED %s.fig/.pdf/.png\n', name);
+end
+
+function st = legStyle(cfg,kind)
+if strcmpi(kind,'full')
+    st=struct('fs',6.0,'row',7.4,'rowS',8.2,'padY',2.2,'padL',2.8, ...
+        'padR',3.0,'tok',12.0,'gap',3.0,'patch',4.0);
+else
+    st=struct('fs',4.5,'row',5.6,'rowS',[],'padY',1.6,'padL',2.0, ...
+        'padR',2.2,'tok',8.5,'gap',2.2,'patch',3.0);
+end
+end
+
+function lg = legendTop(h, handles, labels, ncols, tag)
+% Legend above the axes, no frame, never consumes data area / inflates ylim.
+ax = h.ax;
+lg = legend(ax, handles, labels, 'Location','northeast', ...
+    'Orientation','horizontal','NumColumns',ncols, ...
+    'Box','off','FontSize',h.fs.leg,'Interpreter','none');
+set(lg,'FontAngle','normal');
+tx = findobj(lg,'Type','text'); set(tx,'FontAngle','normal','Interpreter','none');
+tok = h.token; if ncols>=3, tok = [8 4]; end
+try, set(lg,'ItemTokenSize',tok); catch, end
+set(lg,'Location','none'); set(lg,'Units','normalized'); drawnow;
+p = get(lg,'Position'); axp = get(ax,'Position');
+gap = 0.008; if strcmpi(h.kind,'full'), gap = 0.08/5.40; end
+set(lg,'Position',[axp(1)+(axp(3)-p(3))/2, axp(2)+axp(4)+gap, p(3), p(4)]);
+fprintf('LEGEND %-24s outside\n',tag);
+end
+
+function lg = legendIn(h, handles, labels, loc, ncols, tag)
+% Inside legend at a data-free corner; ylim is never expanded.
+ax = h.ax;
+lg = legend(ax, handles, labels, 'Location',loc, 'NumColumns',ncols, ...
+    'Box','on','FontSize',h.fs.leg,'Interpreter','none');
+set(lg,'Color','w','LineWidth',0.3);
+try, set(lg,'ItemTokenSize',h.token); catch, end
+lg = anchorLegend(lg, ax, loc); drawnow;
+fprintf('LEGEND %-24s inside-fixed\n',tag);
+end
+
+function lg = legendCorner(h, handles, labels, loc, tag)
+% Zhang-2023 style: opaque box legend, one column, zero gap to axes corner.
+ax = h.ax;
+lg = legend(ax, handles, labels, 'Location','none', 'NumColumns',1, ...
+    'Box','on','Color','w','FontName',h.cfg.font,'FontSize',h.fs.leg, ...
+    'Interpreter','none','AutoUpdate','off');
+try, set(lg,'EdgeColor',[0.15 0.15 0.15]); catch, end
+try, set(lg,'LineWidth',0.40); catch, end
+try, set(lg,'ItemTokenSize',h.token); catch, end
+set(lg,'Units','normalized'); drawnow;
+p=get(lg,'Position'); ap=get(ax,'Position');
+switch lower(loc)
+    case 'northwest', p(1)=ap(1); p(2)=ap(2)+ap(4)-p(4);
+    case 'northeast', p(1)=ap(1)+ap(3)-p(3); p(2)=ap(2)+ap(4)-p(4);
+    case 'southwest', p(1)=ap(1); p(2)=ap(2);
+    case 'southeast', p(1)=ap(1)+ap(3)-p(3); p(2)=ap(2);
+end
+set(lg,'Position',p);
+try, uistack(lg,'top'); catch, end
+drawnow;
+n=legendOverlap(ax,lg);
+bestLoc=loc; bestP=p; bestN=n;
+if n>0
+    cand={'northeast','southwest','southeast','northwest'};
+    for ii=1:numel(cand)
+        if strcmpi(cand{ii},loc), continue; end
+        q=p;
+        switch lower(cand{ii})
+            case 'northwest', q(1)=ap(1); q(2)=ap(2)+ap(4)-p(4);
+            case 'northeast', q(1)=ap(1)+ap(3)-p(3); q(2)=ap(2)+ap(4)-p(4);
+            case 'southwest', q(1)=ap(1); q(2)=ap(2);
+            case 'southeast', q(1)=ap(1)+ap(3)-p(3); q(2)=ap(2);
+        end
+        set(lg,'Position',q); drawnow; nn=legendOverlap(ax,lg);
+        if nn<bestN, bestN=nn; bestLoc=cand{ii}; bestP=q; end
+        if nn==0, break; end
+    end
+    set(lg,'Position',bestP); drawnow;
+end
+setappdata(h.f,'paperLegend',lg); setappdata(h.f,'paperLegendLoc',bestLoc);
+fprintf('LEGEND %-22s %-10s overlap_count=%d\n',tag,upper(bestLoc),bestN);
 end
 
 function p = plotLine(ax, x, y, cfg, key, lw, lab)
@@ -177,7 +302,7 @@ end
 function finishXY(h, xlab, ylab, xl, yl)
 ax = h.ax;
 xlabel(ax, xlab); ylabel(ax, ylab);
-set([ax.XLabel ax.YLabel],'FontSize',h.cfg.fs.label);
+set([ax.XLabel ax.YLabel],'FontSize',h.fs.label);
 if nargin >= 4 && ~isempty(xl), xlim(ax, xl); end
 if nargin >= 5 && ~isempty(yl), ylim(ax, yl); end
 set(ax,'Layer','top');
@@ -191,9 +316,9 @@ if nargin < 6 || isempty(tag), tag = 'legend'; end
 if nargin < 7 || isempty(interp), interp = 'none'; end
 ax = h.ax; cfg = h.cfg;
 lg = legend(ax, handles, labels, 'Location', loc, 'NumColumns', ncols, ...
-            'Box','on','FontSize',cfg.fs.leg,'Interpreter',interp);
+            'Box','on','FontSize',h.fs.leg,'Interpreter',interp);
 set(lg,'Color','w','LineWidth',0.3);
-try, set(lg,'ItemTokenSize',cfg.token); catch, end
+try, set(lg,'ItemTokenSize',h.token); catch, end
 try, set(lg,'Padding',0.5); catch, end
 lg = anchorLegend(lg, ax, loc);
 drawnow; drawnow;
@@ -435,26 +560,26 @@ cGrp  = [1.00 0.00 0.00;  % C1 (G1 out, red)
 
 % ========================================================================
 % Standalone Figure 1: 3D (beta, r, LTR) coupled stability prism
-% True WYSIWYG: PaperPositionMode='auto', locked pbaspect/vis3d/ticks
+% IEEE TVT span-pair left panel: WYSIWYG 9.8 x 6.8 cm
 % ========================================================================
-W1 = 15.0; H1 = 11.4;
+W1 = 9.8; H1 = 6.8;
 f3d = figure('Units','centimeters','Position',[4 4 W1 H1], ...
              'InvertHardcopy','off','Color','w','Visible','off');
 ax1 = axes('Parent',f3d,'Units','normalized', ...
-    'Position',[0.12 0.13 0.78 0.80]);
+    'Position',[0.148 0.155 0.758 0.585]);
 hold(ax1,'on'); grid(ax1,'on'); box(ax1,'off');
-set(ax1,'FontName',cfg.font,'FontSize',9.0,'LineWidth',0.75, ...
-    'GridAlpha',0.14,'GridLineStyle',':','XColor',[0.15 0.15 0.15], ...
+set(ax1,'FontName',cfg.font,'FontSize',9.0,'LineWidth',0.55, ...
+    'GridAlpha',0.12,'GridLineStyle',':','XColor',[0.15 0.15 0.15], ...
     'YColor',[0.15 0.15 0.15],'ZColor',[0.15 0.15 0.15]);
 
-% ---------------- 3D stability prism (unified light gray, dense edges) --
+% ---------------- 3D stability prism (soft blue-gray, dotted edges) -----
 rrp = [-r_lim; -r_lim; r_lim; r_lim];
 bbp = [V.lr*rrp(1)/Vx - ar_lim; V.lr*rrp(2)/Vx + ar_lim; ...
        V.lr*rrp(3)/Vx + ar_lim; V.lr*rrp(4)/Vx - ar_lim];
 bbp = rad2deg(bbp); rrp = rad2deg(rrp);
 zlo = -0.80; zhi = 0.80;
-prismCol = [0.80 0.80 0.80];
-edgeCol  = [0.40 0.40 0.40];
+prismCol = [0.82 0.84 0.88];
+edgeCol  = [0.38 0.38 0.38];
 for e = 1:4
     e2 = mod(e,4)+1;
     patch(ax1,[bbp(e) bbp(e2) bbp(e2) bbp(e)], ...
@@ -464,48 +589,49 @@ for e = 1:4
 end
 patch(ax1,bbp,rrp,zlo*ones(1,4),prismCol, ...
     'FaceAlpha',0.14,'EdgeColor','none','HandleVisibility','off');
-hTop = patch(ax1,bbp,rrp,zhi*ones(1,4),prismCol, ...
-    'FaceAlpha',0.14,'EdgeColor','none','HandleVisibility','off'); %#ok<NASGU>
+patch(ax1,bbp,rrp,zhi*ones(1,4),prismCol, ...
+    'FaceAlpha',0.14,'EdgeColor','none','HandleVisibility','off');
 for e = 1:4
     e2 = mod(e,4)+1;
     plot3(ax1,[bbp(e) bbp(e2)],[rrp(e) rrp(e2)],[zlo zlo],':', ...
-        'Color',edgeCol,'LineWidth',0.85,'HandleVisibility','off');
+        'Color',edgeCol,'LineWidth',0.55,'HandleVisibility','off');
     plot3(ax1,[bbp(e) bbp(e2)],[rrp(e) rrp(e2)],[zhi zhi],':', ...
-        'Color',edgeCol,'LineWidth',0.85,'HandleVisibility','off');
+        'Color',edgeCol,'LineWidth',0.55,'HandleVisibility','off');
     plot3(ax1,[bbp(e) bbp(e)],[rrp(e) rrp(e)],[zlo zhi],':', ...
-        'Color',edgeCol,'LineWidth',0.85,'HandleVisibility','off');
+        'Color',edgeCol,'LineWidth',0.55,'HandleVisibility','off');
 end
 
-% ---------------- Stability region projections on beta-r & LTR-r planes -
-% 1) beta-r bottom plane (Z = -1.5): 0.85 yaw parallelogram projection
-patch(ax1,bbp,rrp,-1.5*ones(1,4),[0.80 0.80 0.80], ...
-    'FaceAlpha',0.18,'EdgeColor',[0.45 0.45 0.45], ...
-    'LineStyle',':','LineWidth',0.75,'HandleVisibility','off');
-% 2) LTR-r back plane (X = -20): |r|<=r_lim x |LTR|<=0.80 projection + LTR=+-0.80 threshold guides
+% ---------------- Stability-region projections --------------------------
+patch(ax1,bbp,rrp,-1.5*ones(1,4),prismCol, ...
+    'FaceAlpha',0.16,'EdgeColor',[0.45 0.45 0.45], ...
+    'LineStyle',':','LineWidth',0.55,'HandleVisibility','off');
 rlim_deg = rad2deg(r_lim);
 patch(ax1,-20*ones(1,4),[-rlim_deg rlim_deg rlim_deg -rlim_deg], ...
-    [zlo zlo zhi zhi],[0.80 0.80 0.80], ...
-    'FaceAlpha',0.18,'EdgeColor',[0.45 0.45 0.45], ...
-    'LineStyle',':','LineWidth',0.75,'HandleVisibility','off');
+    [zlo zlo zhi zhi],prismCol, ...
+    'FaceAlpha',0.16,'EdgeColor',[0.45 0.45 0.45], ...
+    'LineStyle',':','LineWidth',0.55,'HandleVisibility','off');
 plot3(ax1,[-20 -20],[-40 40],[zhi zhi],'--','Color',[0.68 0.68 0.68], ...
     'LineWidth',0.55,'HandleVisibility','off');
 plot3(ax1,[-20 -20],[-40 40],[zlo zlo],'--','Color',[0.68 0.68 0.68], ...
     'LineWidth',0.55,'HandleVisibility','off');
 
-% Legend handle for Stable region (gray square with dashed border)
+% Legend proxy for the stable region
 hLegPrism = patch(ax1,nan,nan,nan,prismCol,'FaceAlpha',0.20, ...
-    'EdgeColor',[0.35 0.35 0.35],'LineStyle','--','LineWidth',0.75, ...
+    'EdgeColor',[0.35 0.35 0.35],'LineStyle','--','LineWidth',0.65, ...
     'DisplayName','Stable region');
 
-% Shared pre-step anchor points G1, G2, G3 (so both trajectories of each
-% marker connect seamlessly to the exact same marker, showing the t=0
-% algebraic steering-step jump in ay -> LTR without a floating gap)
+% Pre-step anchors so each G_k marker joins its two trajectories
 LTRx1 = kap*((V.m*V.h_TL-V.ms*V.h_S2R)*latacc_(x1(1),x1(2),0,Vx,mu,V,Fz_f,Fz_r));
 LTRx2 = kap*((V.m*V.h_TL-V.ms*V.h_S2R)*latacc_(x2(1),x2(2),DC(3),Vx,mu,V,Fz_f,Fz_r));
 LTRx3 = kap*((V.m*V.h_TL-V.ms*V.h_S2R)*latacc_(x3(1),x3(2),0,Vx,mu,V,Fz_f,Fz_r) + V.Kt*x3(3));
 LTRanc = [LTRx1, LTRx1, LTRx2, LTRx2, LTRx3, LTRx3];
 
-% ---------------- 3D trajectories (no glow; inside='--', outside='-') ---
+% ---------------- 3D trajectories (inside dashed, outside solid) --------
+cG1 = [0.635 0.078 0.184];   % #A2142F
+cG2 = [0.000 0.267 0.533];   % #004488
+cG3 = [0.000 0.478 0.369];   % #007A5E
+cGrp = [cG1; cG1; cG2; cG2; cG3; cG3];
+
 hC = gobjects(1,6);
 for k = 1:6
     bx = bT{k}; ry = rT{k}; lz = lT{k};
@@ -515,35 +641,40 @@ for k = 1:6
         idx = idx + 1;
     end
     if idx < numel(bx)
-        % Breaching case: dashed inside, solid outside (same color); legend shows solid
         plot3(ax1,bx(1:idx),ry(1:idx),lz(1:idx),'--', ...
-            'Color',cGrp(k,:),'LineWidth',1.40,'HandleVisibility','off');
+            'Color',cGrp(k,:),'LineWidth',1.20,'HandleVisibility','off');
         hC(k) = plot3(ax1,bx(idx:end),ry(idx:end),lz(idx:end),'-', ...
-            'Color',cGrp(k,:),'LineWidth',2.20,'DisplayName',nm{k});
+            'Color',cGrp(k,:),'LineWidth',1.90);
     else
-        % Safe inward case: entirely dashed inside; legend shows dashed
-        hC(k) = plot3(ax1,bx,ry,lz,'--', ...
-            'Color',cGrp(k,:),'LineWidth',1.40,'DisplayName',nm{k});
+        hC(k) = plot3(ax1,bx,ry,lz,'--','Color',cGrp(k,:), ...
+            'LineWidth',1.20);
     end
+    set(hC(k),'DisplayName',sprintf('C%d',k));
 end
 
 % Crossing markers for C1, C4, C5
 for k = [1 4 5]
     if isnan(xc(k)), continue; end
     plot3(ax1,xc(k),yc(k),zc(k),'o','Color',cGrp(k,:), ...
-        'MarkerFaceColor','w','MarkerSize',4.5,'LineWidth',1.0, ...
+        'MarkerFaceColor','w','MarkerSize',3.8,'LineWidth',0.9, ...
         'HandleVisibility','off');
 end
 
-% Start markers G1, G2, G3 (each connects seamlessly to 2 trajectories)
+% Start markers G1, G2, G3
 plot3(ax1,rad2deg(x1(1)),rad2deg(x1(2)),LTRx1,'p','Color','k', ...
-    'MarkerFaceColor','k','MarkerSize',4.6,'HandleVisibility','off');
+    'MarkerFaceColor','k','MarkerSize',4.4,'HandleVisibility','off');
 plot3(ax1,rad2deg(x2(1)),rad2deg(x2(2)),LTRx2,'d','Color','k', ...
-    'MarkerFaceColor','k','MarkerSize',4.0,'HandleVisibility','off');
+    'MarkerFaceColor','k','MarkerSize',3.8,'HandleVisibility','off');
 plot3(ax1,rad2deg(x3(1)),rad2deg(x3(2)),LTRx3,'^','Color','k', ...
-    'MarkerFaceColor','k','MarkerSize',4.2,'HandleVisibility','off');
+    'MarkerFaceColor','k','MarkerSize',4.0,'HandleVisibility','off');
+text(ax1,rad2deg(x1(1))+2.2,4.2,LTRx1+0.16,'{\itG}_1', ...
+    'FontName',cfg.font,'FontSize',8.0,'Color','k');
+text(ax1,rad2deg(x2(1))-1.6,rad2deg(x2(2))-6.0,LTRx2+0.16,'{\itG}_2', ...
+    'FontName',cfg.font,'FontSize',8.0,'Color','k');
+text(ax1,rad2deg(x3(1))-2.2,4.2,LTRx3+0.16,'{\itG}_3', ...
+    'FontName',cfg.font,'FontSize',8.0,'Color','k');
 
-% Exact user-tuned limits, ticks & updated camera view — all locked manual
+% Exact limits, ticks and camera view
 xlim(ax1,[-20 20]); ylim(ax1,[-40 40]); zlim(ax1,[-1.5 1.5]);
 set(ax1,'XTick',[-20 -10 0 10 20],'YTick',[-20 0 20],'ZTick',[-1.5 0 1.5], ...
     'XTickMode','manual','YTickMode','manual','ZTickMode','manual', ...
@@ -551,86 +682,90 @@ set(ax1,'XTick',[-20 -10 0 10 20],'YTick',[-20 0 20],'ZTick',[-1.5 0 1.5], ...
 pbaspect(ax1,[1 1 0.85]);
 view(ax1,74.5057,16.0920);
 axis(ax1,'vis3d');
-xlabel(ax1,'\beta [deg]','FontSize',9.5);
-ylabel(ax1,'r [deg/s]','FontSize',9.5);
-zlabel(ax1,'LTR [-]','FontSize',9.5);
+xlabel(ax1,'Sideslip angle [deg]','FontSize',9.0);
+ylabel(ax1,'Yaw rate [deg/s]','FontSize',9.0);
+zlabel(ax1,'Load transfer ratio','FontSize',9.0);
 
-% Clean 2-column legend: C1|C2, C3|C4, C5|C6, Stable region
-lg = legend(ax1,[hC hLegPrism], ...
-    {'C1','C2','C3','C4','C5','C6','Stable region'}, ...
-    'Location','northeast','Orientation','horizontal','NumColumns',2, ...
-    'FontSize',7.8,'Interpreter','tex','Box','on');
-set(lg,'Color','w','LineWidth',0.4);
+% Compact legend above the axes (2 columns, no data occlusion)
+lg = legend(ax1,[hC(1) hC(3) hC(5) hLegPrism hC(2) hC(4) hC(6)], ...
+    {'C1 (G1 out)','C3 (G2 in)','C5 (G3 out)','Stable region', ...
+     'C2 (G1 in)','C4 (G2 out)','C6 (G3 in)'}, ...
+    'Location','northeast','NumColumns',2,'FontSize',8.0, ...
+    'Interpreter','tex','Box','off');
+set(lg,'Units','normalized'); drawnow;
+p = get(lg,'Position'); axp = get(ax1,'Position');
+gap = 0.006;
+set(lg,'Position',[axp(1)+(axp(3)-p(3))/2, axp(2)+axp(4)+gap, p(3), p(4)]);
 try, set(lg,'ItemTokenSize',[12 5]); catch, end
 
 set(findall(f3d,'-property','FontName'),'FontName',cfg.font);
 set(f3d,'PaperPositionMode','auto');
 drawnow;
 pp = get(f3d,'PaperPosition');
-set(f3d,'PaperUnits',get(f3d,'PaperUnits'),'PaperSize',[pp(3) pp(4)], ...
-    'PaperPosition',[0 0 pp(3) pp(4)]);
+set(f3d,'PaperUnits','centimeters','PaperSize',[W1 H1], ...
+    'PaperPosition',[0 0 W1 H1],'PaperPositionMode','manual');
 print(f3d, fullfile(cfg.out,'fig_tti_discriminant_3d.pdf'),'-dpdf','-vector');
-print(f3d, fullfile(cfg.out,'fig_tti_discriminant_3d.png'),'-dpng','-r300');
+print(f3d, fullfile(cfg.out,'fig_tti_discriminant_3d.png'),'-dpng','-r450');
 set(f3d,'Visible','on');
 savefig(f3d, fullfile(cfg.out,'fig_tti_discriminant_3d.fig'));
 close(f3d);
-fprintf('SAVED fig_tti_discriminant_3d.fig/.pdf/.png (WYSIWYG %.1fx%.1f)\n',pp(3),pp(4));
+fprintf('SAVED fig_tti_discriminant_3d.fig/.pdf/.png (WYSIWYG %.1fx%.1f)\n',W1,H1);
 
 % ========================================================================
 % Standalone Figure 2: 6-group eta bar comparison (WYSIWYG)
+% IEEE TVT span-pair right panel: 7.8 x 6.8 cm, equal height with panel (a)
 % ========================================================================
-W2 = 10.4; H2 = 8.0;
+W2 = 7.8; H2 = 6.8;
 feta = figure('Units','centimeters','Position',[3 3 W2 H2], ...
               'PaperUnits','centimeters','PaperSize',[W2 H2], ...
               'PaperPosition',[0 0 W2 H2],'PaperPositionMode','manual', ...
               'InvertHardcopy','off','Color','w','Visible','off');
 ax2 = axes('Parent',feta,'Units','normalized', ...
-    'Position',[0.13 0.16 0.83 0.78],'Box','on');
+    'Position',[0.160 0.185 0.805 0.765],'Box','on');
 hold(ax2,'on'); grid(ax2,'on');
-set(ax2,'FontName',cfg.font,'FontSize',8.5,'TickDir','in', ...
+set(ax2,'FontName',cfg.font,'FontSize',9.0,'TickDir','in', ...
     'LineWidth',cfg.lw.frame,'GridAlpha',0.18,'GridLineStyle',':');
 
 Y = [etaB etaC];
 hb = bar(ax2,1:6,Y,'grouped');
-set(hb(1),'FaceColor',cfg.col.B,'EdgeColor','k','LineWidth',0.35);
-set(hb(2),'FaceColor',cfg.col.C,'EdgeColor','k','LineWidth',0.35);
+set(hb(1),'FaceColor',[0 0 1],'EdgeColor','k','LineWidth',0.40);
+set(hb(2),'FaceColor',[1 0 0],'EdgeColor','k','LineWidth',0.40);
 for q = 1:6
     xB = hb(1).XEndPoints(q); yB = hb(1).YEndPoints(q);
     xC = hb(2).XEndPoints(q); yC = hb(2).YEndPoints(q);
-    xBt = xB; xCt = xC;
-    if yB < 0.02 && yC < 0.02
-        yB = 0.022; yC = 0.022; xBt = xB - 0.07; xCt = xC + 0.07;
-    elseif yB < 0.02
-        yB = 0.022;
-    elseif yC < 0.02
-        yC = 0.022;
+    if yB > 1e-3
+        text(ax2,xB-0.07,yB+0.022,sprintf('%.2f',yB), ...
+            'HorizontalAlignment','center','VerticalAlignment','bottom', ...
+            'FontName',cfg.font,'FontSize',7.5);
     end
-    text(ax2,xBt,yB+0.022,sprintf('%.2f',hb(1).YEndPoints(q)), ...
-        'HorizontalAlignment','center','VerticalAlignment','bottom', ...
-        'FontName',cfg.font,'FontSize',7.2);
-    text(ax2,xCt,yC+0.022,sprintf('%.2f',hb(2).YEndPoints(q)), ...
-        'HorizontalAlignment','center','VerticalAlignment','bottom', ...
-        'FontName',cfg.font,'FontSize',7.2);
+    if yC > 1e-3
+        text(ax2,xC+0.07,yC+0.022,sprintf('%.2f',yC), ...
+            'HorizontalAlignment','center','VerticalAlignment','bottom', ...
+            'FontName',cfg.font,'FontSize',7.5);
+    end
 end
-ylabel(ax2,'\eta [-]','FontSize',9.0);
-xlim(ax2,[0.35 6.65]); ylim(ax2,[0 1.24]);
+ylabel(ax2,'Risk factor','FontSize',9.0);
+xlim(ax2,[0.25 6.75]); ylim(ax2,[-0.04 1.30]);
 set(ax2,'XTick',1:6,'XTickLabel',{'C1','C2','C3','C4','C5','C6'}, ...
     'YTick',0:0.2:1);
-plot(ax2,[4.5 4.5],[0 1.24],':','Color',[0.50 0.50 0.50], ...
-    'LineWidth',0.8,'HandleVisibility','off');
-text(ax2,2.5,-0.13,'Yaw-dominated','HorizontalAlignment','center', ...
-    'FontName',cfg.font,'FontSize',8.2,'Clipping','off');
-text(ax2,5.5,-0.13,'Roll-dominated','HorizontalAlignment','center', ...
-    'FontName',cfg.font,'FontSize',8.2,'Clipping','off');
-lg2 = legend(ax2,hb,{'Controller B (Static)','Controller C (TTI)'}, ...
-    'Location','northwest','NumColumns',1,'Box','on','FontSize',7.5,'Interpreter','none');
-set(lg2,'Color','w','LineWidth',0.4);
-try, set(lg2,'ItemTokenSize',[14 5]); catch, end
-
+plot(ax2,[4.5 4.5],[-0.04 1.30],':','Color',[0.50 0.50 0.50], ...
+    'LineWidth',0.7,'HandleVisibility','off');
+text(ax2,2.5,-0.195,'Yaw-dominated','HorizontalAlignment','center', ...
+    'FontName',cfg.font,'FontSize',8.5,'Clipping','off');
+text(ax2,5.5,-0.195,'Roll-dominated','HorizontalAlignment','center', ...
+    'FontName',cfg.font,'FontSize',8.5,'Clipping','off');
+st = struct('fs',9,'row',10.6,'rowS',11.4,'padY',2.0,'padL',3.0, ...
+    'padR',3.2,'tok',12.0,'gap',3.0,'patch',4.5,'ncols',1,'colGap',4.0);
+[lgEta,nOv] = compactLegend(feta,ax2,[hb(1) hb(2)],{'Static-MPC','TTI-MPC'},'northwest',st,'fig_tti_discriminant_eta');
+if nOv > 0
+    delete(lgEta);
+    st.fs = 8; st.row = 9.5; st.rowS = 10.3;
+    compactLegend(feta,ax2,[hb(1) hb(2)],{'Static-MPC','TTI-MPC'},'northwest',st,'fig_tti_discriminant_eta');
+end
 set(findall(feta,'-property','FontName'),'FontName',cfg.font);
 savefig(feta, fullfile(cfg.out,'fig_tti_discriminant_eta.fig'));
 print(feta, fullfile(cfg.out,'fig_tti_discriminant_eta.pdf'),'-dpdf','-vector');
-print(feta, fullfile(cfg.out,'fig_tti_discriminant_eta.png'),'-dpng','-r300');
+print(feta, fullfile(cfg.out,'fig_tti_discriminant_eta.png'),'-dpng','-r450');
 close(feta);
 fprintf('SAVED fig_tti_discriminant_eta.fig/.pdf/.png (WYSIWYG %.1fx%.1f cm)\n',W2,H2);
 end
@@ -704,15 +839,15 @@ end
 function fig_dlc_xy(cfg,d,name,yl)
 h = newFig(cfg,'half'); ax = h.ax; w = widths(cfg,'half');
 xr = linspace(0,200,600);
-hR = plot(ax,xr,dlc_ref(xr),'-.','Color',cfg.col.REF,'LineWidth',cfg.lw.ref, ...
+hR = plot(ax,xr,dlc_ref(xr),':','Color',cfg.col.REF,'LineWidth',cfg.lw.ref, ...
      'DisplayName','Reference');
 % draw C -> B -> A so dashed lines stay on top
 hC = plotLine(ax,d.C.cs.x,d.C.cs.y,cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.cs.x,d.B.cs.y,cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.cs.x,d.A.cs.y,cfg,'A',w.A,cfg.nm.A);
-finishXY(h,'X [m]','Y [m]',[0 200],yl);
-set(ax,'XTick',0:50:200);
-legendFit(h,[hA hB hC hR],{cfg.nm.A,cfg.nm.B,cfg.nm.C,'Reference'},'southwest',1,name);
+finishXY(h,'Longitudinal displacement [m]','Lateral displacement [m]',[0 200],yl);
+set(ax,'XTick',0:50:200,'YTick',0:2:4);
+st=legStyle(cfg,'half'); compactLegend(h.f,h.ax,[hA hB hC hR],{cfg.nm.A,cfg.nm.B,cfg.nm.C,'Reference'},'northwest',st,name);
 saveFig(h,name);
 end
 
@@ -722,9 +857,9 @@ hC = plotLine(ax,d.C.xOn,d.C.D(1,:),cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.xOn,d.B.D(1,:),cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.xOn,d.A.D(1,:),cfg,'A',w.A,cfg.nm.A);
 plot(ax,[0 200],[0 0],'k-','LineWidth',cfg.lw.zero,'HandleVisibility','off');
-finishXY(h,'X [m]','e_y [m]',[0 200],yl);
-set(ax,'XTick',0:50:200);
-legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northwest',1,name);
+finishXY(h,'Longitudinal displacement [m]','Lateral error [m]',[0 200],yl);
+set(ax,'XTick',0:50:200,'YTick',-0.8:0.4:0.8);
+st=legStyle(cfg,'half'); compactLegend(h.f,h.ax,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'southwest',st,name);
 saveFig(h,name);
 end
 
@@ -734,7 +869,7 @@ hC = plotLine(ax,d.C.xOn,rad2deg(d.C.D(21,:)),cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.xOn,rad2deg(d.B.D(21,:)),cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.xOn,rad2deg(d.A.D(21,:)),cfg,'A',w.A,cfg.nm.A);
 plot(ax,[0 200],[0 0],'k-','LineWidth',cfg.lw.zero,'HandleVisibility','off');
-finishXY(h,'X [m]','r [deg/s]',[0 200],yl);
+finishXY(h,'Longitudinal position [m]','Yaw rate [deg/s]',[0 200],yl);
 set(ax,'XTick',0:50:200);
 legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northwest',1,name);
 saveFig(h,name);
@@ -746,7 +881,7 @@ hC = plotLine(ax,d.C.xOn,rad2deg(d.C.on.beta),cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.xOn,rad2deg(d.B.on.beta),cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.xOn,rad2deg(d.A.on.beta),cfg,'A',w.A,cfg.nm.A);
 plot(ax,[0 200],[0 0],'k-','LineWidth',cfg.lw.zero,'HandleVisibility','off');
-finishXY(h,'X [m]','\beta [deg]',[0 200],yl);
+finishXY(h,'Longitudinal position [m]','Sideslip angle [deg]',[0 200],yl);
 set(ax,'XTick',0:50:200);
 legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northwest',1,name);
 saveFig(h,name);
@@ -760,9 +895,9 @@ hC = plotLine(ax,d.C.xOn,d.C.D(18,:)/1000,cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.xOn,d.B.D(18,:)/1000,cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.xOn,d.A.D(18,:)/1000,cfg,'A',w.A,cfg.nm.A);
 plot(ax,[0 200],[0 0],'k-','LineWidth',cfg.lw.zero,'HandleVisibility','off');
-finishXY(h,'X [m]','M_z [kN\cdotm]',[0 200],yl);
-set(ax,'XTick',0:50:200);
-legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northwest',1,name);
+finishXY(h,'Longitudinal displacement [m]','Yaw moment [kN\cdotm]',[0 200],yl);
+set(ax,'XTick',0:50:200,'YTick',-4:2:4);
+st=legStyle(cfg,'half'); compactLegend(h.f,h.ax,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northwest',st,name);
 saveFig(h,name);
 end
 
@@ -771,9 +906,9 @@ h = newFig(cfg,'half'); ax = h.ax; w = widths(cfg,'half');
 hC = plotLine(ax,d.C.xOn,d.etaC.',cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.xOn,d.etaB.',cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.xOn,zeros(size(d.A.t)),cfg,'A',w.A,cfg.nm.A);
-finishXY(h,'X [m]','\eta [-]',[0 200],[-0.05 1.5]);
+finishXY(h,'Longitudinal displacement [m]','Risk factor',[0 200],[-0.04 1.08]);
 set(ax,'XTick',0:50:200,'YTick',0:0.2:1);
-legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'north',1,name);
+st=legStyle(cfg,'half'); compactLegend(h.f,h.ax,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northwest',st,name);
 saveFig(h,name);
 end
 
@@ -783,7 +918,7 @@ hC = plotLine(ax,d.C.xOn,rad2deg(d.C.D(2,:)),cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.xOn,rad2deg(d.B.D(2,:)),cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.xOn,rad2deg(d.A.D(2,:)),cfg,'A',w.A,cfg.nm.A);
 plot(ax,[0 200],[0 0],'k-','LineWidth',cfg.lw.zero,'HandleVisibility','off');
-finishXY(h,'X [m]','e_\psi [deg]',[0 200],yl);
+finishXY(h,'Longitudinal position [m]','Heading error [deg]',[0 200],yl);
 set(ax,'XTick',0:50:200);
 legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northwest',1,name);
 saveFig(h,name);
@@ -809,13 +944,16 @@ i1 = find(abs(dl) >= thr, 1);
 j = find(sign(dl(i1+1:end)) ~= sign(dl(i1)), 1);
 if ~isempty(j)
     tr = d.A.t(i1+j);
-    plot(ax,[tr tr],[-1.35 1.35],':','Color',[0.35 0.35 0.35], ...
+    plot(ax,[tr tr],[-1.15 1.15],':','Color',[0.35 0.35 0.35], ...
          'LineWidth',0.6,'HandleVisibility','off');
+    text(ax,tr+0.06,-1.10,'{\itt}_{rev}','HorizontalAlignment','left', ...
+         'VerticalAlignment','bottom','FontName',cfg.font,'FontSize',7.0, ...
+         'BackgroundColor','w','Margin',0.5);
 end
-finishXY(h,'time [s]','LTR [-]',[0 6],[-1.35 1.35]);
+finishXY(h,'Time [s]','Load transfer ratio',[0 6],[-1.15 1.15]);
 set(ax,'XTick',0:1:6,'YTick',[-1 -0.8 0 0.8 1], ...
     'YTickLabel',{'-1','-0.8','0','0.8','1'});
-legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'southeast',1,name);
+st=legStyle(cfg,'half'); compactLegend(h.f,h.ax,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'southeast',st,name);
 saveFig(h,name);
 end
 
@@ -825,9 +963,9 @@ hC = plotLine(ax,d.C.t,rad2deg(d.C.D(3,:)),cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.t,rad2deg(d.B.D(3,:)),cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.t,rad2deg(d.A.D(3,:)),cfg,'A',w.A,cfg.nm.A);
 plot(ax,[0 6],[0 0],'k-','LineWidth',cfg.lw.zero,'HandleVisibility','off');
-finishXY(h,'time [s]','\phi [deg]',[0 6],yl);
-set(ax,'XTick',0:1:6,'YTick',[-8 -4 0 4 8]);
-legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'north',1,name);
+finishXY(h,'Time [s]','Roll angle [deg]',[0 6],yl);
+set(ax,'XTick',0:1:6,'YTick',-6:3:6);
+st=legStyle(cfg,'half'); compactLegend(h.f,h.ax,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northeast',st,name);
 saveFig(h,name);
 end
 
@@ -837,9 +975,9 @@ hC = plotLine(ax,d.C.t,d.C.D(18,:)/1000,cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.t,d.B.D(18,:)/1000,cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.t,d.A.D(18,:)/1000,cfg,'A',w.A,cfg.nm.A);
 plot(ax,[0 6],[0 0],'k-','LineWidth',cfg.lw.zero,'HandleVisibility','off');
-finishXY(h,'time [s]','M_z [kN\cdotm]',[0 6],yl);
-set(ax,'XTick',0:1:6);
-legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'southeast',1,name);
+finishXY(h,'Time [s]','Yaw moment [kN\cdotm]',[0 6],yl);
+set(ax,'XTick',0:1:6,'YTick',-10:5:10);
+st=legStyle(cfg,'half'); compactLegend(h.f,h.ax,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'southeast',st,name);
 saveFig(h,name);
 end
 
@@ -849,37 +987,39 @@ hC = plotLine(ax,d.C.t,d.C.D(6,:)/1000,cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.t,d.B.D(6,:)/1000,cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.t,d.A.D(6,:)/1000,cfg,'A',w.A,cfg.nm.A);
 plot(ax,[0 6],[0 0],'k-','LineWidth',cfg.lw.zero,'HandleVisibility','off');
-finishXY(h,'time [s]','M_d [kN\cdotm]',[0 6],yl);
-set(ax,'XTick',0:1:6,'YTick',[-6 -3 0 3 6 9]);
-legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'north',1,name);
+finishXY(h,'Time [s]','Anti-roll moment [kN\cdotm]',[0 6],yl);
+set(ax,'XTick',0:1:6,'YTick',-6:3:3);
+st=legStyle(cfg,'half'); compactLegend(h.f,h.ax,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northeast',st,name);
 saveFig(h,name);
 end
 
 function fig_fh_eta(cfg,d,name)
-h = newFig(cfg,'half'); ax = h.ax; w = widths(cfg,'half');
+h = newFig(cfg,'full'); ax = h.ax; w = widths(cfg,'full');
 hC = plotLine(ax,d.C.t,d.etaC.',cfg,'C',w.C,cfg.nm.C);
 hB = plotLine(ax,d.B.t,d.etaB.',cfg,'B',w.B,cfg.nm.B);
 hA = plotLine(ax,d.A.t,zeros(size(d.A.t)),cfg,'A',w.A,cfg.nm.A);
-finishXY(h,'time [s]','\eta [-]',[0 6],[-0.05 1.5]);
+finishXY(h,'Time [s]','Risk factor',[0 6],[-0.04 1.26]);
 set(ax,'XTick',0:1:6,'YTick',0:0.2:1);
-legendFit(h,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'north',1,name);
+st=legStyle(cfg,'full'); compactLegend(h.f,h.ax,[hA hB hC],{cfg.nm.A,cfg.nm.B,cfg.nm.C},'northeast',st,name);
 saveFig(h,name);
 end
 
 % ----------------------------------------------------- actuator allocation
-function fig_alloc(cfg,d,name,kind,yl)
-h = newFig(cfg,'half'); ax = h.ax;
+function fig_alloc(cfg,d,name,kind,yl,figkind)
+if nargin<6, figkind='half'; end
+h = newFig(cfg,figkind); ax = h.ax;
 if strcmpi(kind,'tb')
-    Y = d.C.cs.bk; ylab = 'T_b [kN\cdotm]';
-    if d.man == 4, x = d.C.cs.t; xlab = 'time [s]'; else, x = d.C.cs.x; xlab = 'X [m]'; end
+    Y = d.C.cs.bk; ylab = 'Brake torque [kN\cdotm]';
+    if d.man == 4, x = d.C.cs.t; xlab = 'Time [s]'; else, x = d.C.cs.x; xlab = 'Longitudinal position [m]'; end
 else
-    Y = d.C.D([10 12 11 13],:)/1000; ylab = 'F_d [kN]';
-    if d.man == 4, x = d.C.t; xlab = 'time [s]'; else, x = d.C.xOn; xlab = 'X [m]'; end
+    Y = d.C.D([10 12 11 13],:)/1000; ylab = 'Damping force [kN]';
+    if d.man == 4, x = d.C.t; xlab = 'Time [s]'; else, x = d.C.xOn; xlab = 'Longitudinal position [m]'; end
 end
 hh = gobjects(1,4);
 for k = 1:4
-    hh(k) = plot(ax,x,Y(k,:),cfg.wheel.ls{k}, ...
-        'Color',cfg.wheel.col{k},'LineWidth',cfg.wheel.lw, ...
+    lw = cfg.wheel.lw; if strcmpi(figkind,'full'), lw = 0.85; end
+hh(k) = plot(ax,x,Y(k,:),cfg.wheel.ls{k}, ...
+        'Color',cfg.wheel.col{k},'LineWidth',lw, ...
         'DisplayName',cfg.wheel.nm{k},'Marker','none');
 end
 finishXY(h,xlab,ylab);
@@ -889,7 +1029,15 @@ else
     xlim(ax,[0 200]); set(ax,'XTick',0:50:200);
 end
 ylim(ax,yl);
-legendFit(h,hh,cfg.wheel.nm,'northwest',1,name);
+if strcmpi(figkind,'full')
+    if strcmpi(kind,'tb'), set(ax,'YTick',0:0.5:2);
+    else, set(ax,'YTick',-2:2:6); end
+    labW = cellfun(@(s)[' ' s],cfg.wheel.nm,'UniformOutput',false);
+    if strcmpi(kind,'tb'), corner='northwest'; else, corner='northeast'; end
+    st=legStyle(cfg,figkind); compactLegend(h.f,h.ax,hh,labW,corner,st,name);
+else
+    legendFit(h,hh,cfg.wheel.nm,'northwest',1,name);
+end
 saveFig(h,name);
 end
 

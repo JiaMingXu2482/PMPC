@@ -112,7 +112,7 @@ else
     p=build_prediction(c,params,state.plan);
 end
 % 3. 构造目标函数和约束，并生成符合条件时可回退使用的候选计划。
-[q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,params,state);
+[q,candidate,useCandidate,mdFeasible,eta_raw,eta_app]=build_qp(c,p,params,state,true);
 % 4. 先使用逐步预瞄界；已知Md区间不相容时直接跳过该QP。
 z=zeros(size(q.f)); ok=false;
 s32k = isfield(params.M,'s32k_mode') && params.M.s32k_mode;
@@ -126,7 +126,7 @@ if ~ok && ~useCandidate
     local=c;
     local.MdloPlan(:)=c.MdloPlan(1);
     local.MdhiPlan(:)=c.MdhiPlan(1);
-    [q,candidate,useCandidate,~,wr,wl]=build_qp(local,p,params,state);
+    [q,candidate,useCandidate,~]=build_qp(local,p,params,state,false);
     [z,ok,stateNext.active_main]=solve_qp(q,false(size(state.active_main)),s32k);
 end
 % 5. 本拍执行第一项增量；仅将后续候选计划按实际执行周期对齐。
@@ -145,8 +145,8 @@ end
 logVec(22)=du(3);
 logVec(24)=double(ok);
 logVec(25)=double(candidateUsed);
-logVec(26)=wr;   % 本拍稳定性松弛权重（Proposed 为动态）
-logVec(27)=wl;   % 本拍 LTR 松弛权重（Proposed 为动态）
+logVec(26)=eta_raw;   % 本拍原始 TTI 风险 eta_raw
+logVec(27)=eta_app;   % 本拍实际生效权重调度 eta_applied
 stateNext.u_prev=c.zeta(8:10)+du;
 % 旧绝对输入为分段常值，平移Ts_exec后按Ts区间取平均，末端保持。
 % 对0<Ts_exec<=Ts，Unew_j=(1-a)*U_j+a*U_{j+1}，a=Ts_exec/Ts。
@@ -200,7 +200,7 @@ else
         'A',zeros(0,4),'b',zeros(0,1),'lb',zeros(4,1),'ub',c.brakeMax);
     s32k = isfield(P.M,'s32k_mode') && P.M.s32k_mode;
     [T,ok,s.active_brake]=solve_qp(q,s.active_brake,s32k);
-    if ok, s.brake_prev=T; else, s.brake_prev=zeros(4,1); end
+    if ok, s.brake_prev=T; else, s.brake_prev=previous; end
 end
 % SH 开关 CDC（cdc_mode=2）：只替换减振器实现，制动分配保持正常，
 % 因此 Mz/AFS 与连续版逐点相同（做法 A）。电流由 inv_current_impl_10ms
@@ -241,16 +241,15 @@ Fdes=s.damper_prev;
 end
 
 %% QP 目标与约束组装
-function [q,candidate,useCandidate,mdFeasible,wr,wl]=build_qp(c,p,P,s) %#codegen
+function [q,candidate,useCandidate,mdFeasible,eta_raw,eta_app]=build_qp(c,p,P,s,do_upd) %#codegen
 %BUILD_QP z=[DeltaU;s_r;s_alpha;s_LTR;s_env;gamma_DB]，A*z<=b。
 % 4 个松弛分别对应横摆、后轴侧偏、LTR、道路；gamma 只缩放 DB 边界。
 % 采用固定预测矩阵的尺寸，不用可调参数值分配求解器数组。
+if nargin<5, do_upd=true; end
 N=coder.const(size(p.Y,1)/7); K=coder.const(size(p.Y,2)/3);
 nd=3*K; n=nd+5;
 % 固定参考尺度（SI，与工况无关），三种控制器共用。
-% 输出给 logVec(26/27) 的两个松弛权重，先显式定成标量，
-% 避免 codegen 把它们判成可变尺寸、进而让 logVec 变成可变尺寸。
-wr=0; wl=0;
+eta_raw=0; eta_app=0;
 VY_REF=1.0; R_REF=0.2; PHI_REF=deg2rad(2); P_REF=deg2rad(10);
 EY_REF=0.3; EPSI_REF=deg2rad(1);
 DFYF_REF=deg2rad(1); MFX_REF=500; MD_REF=500;
@@ -259,7 +258,7 @@ EPS_LTR_REF=0.1; EPS_E_REF=0.1;
 % 状态顺序 Vy/r/phi/p/ey/epsi/Md_actual；控制 delta/Mz/Md。
 X_REF=[VY_REF;R_REF;PHI_REF;P_REF;EY_REF;EPSI_REF;1];
 % 论文 Controller A / B / C 权重调度（及旧版 C6 路由）统一收敛至 schedule_weights.m
-[Qn, Rn] = schedule_weights(c, P);
+[Qn, Rn, eta_raw, eta_app] = schedule_weights(c, P, do_upd);
 Q=diag(Qn./X_REF.^2);
 Q=kron(eye(N),Q);
 % 第一项是本拍下发的增量（10 ms）；其后是预测节点间增量（100 ms）。
