@@ -10,7 +10,7 @@ out  = [root '/TEX/newfigures_tti'];
 
 T = struct(); tags = {'A','B','C'};
 for i = 1:3
-    T.(tags{i})       = readtable(fullfile(csv,sprintf('mil1_dock80_zhang23_%s.csv',tags{i})));
+    T.(tags{i})       = readtable(fullfile(csv,sprintf('mil1_dock80_dynekf_%s.csv',tags{i})));
     T.(['F' tags{i}]) = readtable(fullfile(csv,sprintf('mil2_fh60_c150_%s.csv',tags{i})));
     T.(['H' tags{i}]) = readtable(fullfile(csv,sprintf('mil3_dlc90_u040_%s.csv',tags{i})));
 end
@@ -349,69 +349,50 @@ end
 
 %% ========================================================== Figs. 13, 14
 function dock(T,out)
-h = newPanelFig('full'); ax = h.ax; m = T.mu.Xpath_m <= 300;
-hT = plot(ax,T.mu.Xpath_m(m),T.mu.mu_true(m),'--','Color',[0 0 0],'LineWidth',h.lw);
-hE = plot(ax,T.mu.Xpath_m(m),T.mu.mu_Zhang23_80ms(m),'-','Color',[1 0 0],'LineWidth',h.lw);
+h = newPanelFig('full'); ax = h.ax; m = T.C.Xcg_m <= 300;
+hT = plot(ax,T.C.Xcg_m(m),T.C.mu_road_L1(m),'--','Color',[0 0 0],'LineWidth',h.lw);
+hE = plot(ax,T.C.Xcg_m(m),T.C.mu_ctrl(m),'-','Color',[1 0 0],'LineWidth',h.lw);
 xlim(ax,[0 300]); ylim(ax,[0.25 1.0]); set(ax,'XTick',0:100:300,'YTick',0.2:0.2:1);
 xlabel(ax,'Longitudinal displacement [m]','FontSize',h.fsLab);
 ylabel(ax,'Friction coefficient','FontSize',h.fsLab);
-svChk('dock_mu_true',T.mu.mu_true(m),[0.25 1.0]);
-svChk('dock_mu_est',T.mu.mu_Zhang23_80ms(m),[0.25 1.0]);
+svChk('dock_mu_true',T.C.mu_road_L1(m),[0.25 1.0]);
+svChk('dock_mu_est',T.C.mu_ctrl(m),[0.25 1.0]);
 svLeg(h,[hT hE],{'True friction','Estimated friction'},'fig_dock80_mu', ...
     {'northeast','southeast','southwest','northwest'},[1 2]);
 saveFullFig(h,'fig_dock80_mu',out);
 
-% xy with bottom-left curve-free inset, arrow, and top legend
+% xy (no inset)
 h = newPanelFig('half'); ax = h.ax;
 hR = plot(ax,T.ref.X_m,T.ref.Y_m,':','Color',[0 0 0],'LineWidth',h.lw);
 hS = svCtrl(h,T.C.Xcg_m,T.C.Ycg_m,T.B.Xcg_m,T.B.Ycg_m,T.A.Xcg_m,T.A.Ycg_m);
-xlim(ax,[0 300]); ylim(ax,[-3.2 6.4]); set(ax,'XTick',0:100:300,'YTick',-2:2:6);
+xlim(ax,[0 300]); ylim(ax,[-1.8 4.6]); set(ax,'XTick',0:100:300,'YTick',-1:1:4);
 xlabel(ax,'Longitudinal displacement [m]','FontSize',h.fsLab);
 ylabel(ax,'Lateral displacement [m]','FontSize',h.fsLab);
-rectangle(ax,'Position',[148 -0.82 54 0.98],'EdgeColor',[0.25 0.25 0.25], ...
-    'LineStyle','--','LineWidth',0.45,'HandleVisibility','off');
-ai = svInset(h,svDataBox(h,[5 124],[-3.02 -0.35]));
-mI = T.ref.X_m >= 148 & T.ref.X_m <= 202;
-mA = T.A.Xcg_m >= 148 & T.A.Xcg_m <= 202;
-mB = T.B.Xcg_m >= 148 & T.B.Xcg_m <= 202;
-mC = T.C.Xcg_m >= 148 & T.C.Xcg_m <= 202;
-plot(ai,T.ref.X_m(mI),T.ref.Y_m(mI),':','Color',[0 0 0],'LineWidth',0.78);
-plot(ai,T.A.Xcg_m(mA),T.A.Ycg_m(mA),'-','Color',[0 1 0],'LineWidth',0.78);
-plot(ai,T.B.Xcg_m(mB),T.B.Ycg_m(mB),'--','Color',[0 0 1],'LineWidth',0.78);
-plot(ai,T.C.Xcg_m(mC),T.C.Ycg_m(mC),'-.','Color',[1 0 0],'LineWidth',0.78);
-xlim(ai,[148 202]); ylim(ai,[-0.82 0.16]); set(ai,'XTick',[],'YTick',[]);
-svArrow(h,[148 -0.45],[125 -1.20]);
-svChk('dock_xy',T.C.Ycg_m,[-3.2 6.4]);
+svChk('dock_xy_C',T.C.Ycg_m,[-1.8 4.6]);
+svChk('dock_xy_B',T.B.Ycg_m,[-1.8 4.6]);
+svChk('dock_xy_A',T.A.Ycg_m,[-1.8 4.6]);
 svLeg(h,[hS hR],[svNames() {'Reference'}],'fig_dock80_xy', ...
-    {'north'},[2],false);
+    {'northeast','southwest','northwest','southeast'},[1 2]);
 saveFullFig(h,'fig_dock80_xy',out);
 
 % ey without ideal
 h = newPanelFig('half'); ax = h.ax;
 hS = svCtrl(h,T.C.Xcg_m,T.C.ey_m,T.B.Xcg_m,T.B.ey_m,T.A.Xcg_m,T.A.ey_m);
 yline(ax,0,'-','Color',[0.2 0.2 0.2],'LineWidth',h.lwZero,'HandleVisibility','off');
-xlim(ax,[0 300]); ylim(ax,[-2.0 3.0]); set(ax,'XTick',0:100:300,'YTick',-2:1:3);
+xlim(ax,[0 300]); ylim(ax,[-1.6 2.1]); set(ax,'XTick',0:100:300,'YTick',-1:1:2);
 xlabel(ax,'Longitudinal displacement [m]','FontSize',h.fsLab);
 ylabel(ax,'Lateral error [m]','FontSize',h.fsLab);
-svChk('dock_ey',T.A.ey_m,[-2.0 3.0]);
-svLeg(h,hS,svNames(),'fig_dock80_ey',{'northeast','northwest','southeast','southwest'},[1 2]);
+svChk('dock_ey',T.A.ey_m,[-1.6 2.1]);
+svLeg(h,hS,svNames(),'fig_dock80_ey',{'northwest','northeast','southwest','southeast'},[1 2]);
 saveFullFig(h,'fig_dock80_ey',out);
 
-% sw with bottom-left curve-free inset and arrow
+% front wheel angle (no inset)
 h = newPanelFig('full'); ax = h.ax;
-hS = svCtrl(h,T.C.t_s,T.C.SW_deg,T.B.t_s,T.B.SW_deg,T.A.t_s,T.A.SW_deg);
-xlim(ax,[0 14]); ylim(ax,[-650 780]); set(ax,'XTick',0:2:14,'YTick',-600:300:600);
-xlabel(ax,'Time [s]','FontSize',h.fsLab); ylabel(ax,'Steering wheel [deg]','FontSize',h.fsLab);
-rectangle(ax,'Position',[5.0 -300 1.4 310],'EdgeColor',[0.25 0.25 0.25], ...
-    'LineStyle','--','LineWidth',0.45,'HandleVisibility','off');
-ai = svInset(h,svDataBox(h,[0.45 4.15],[-610 -140]));
-mS = T.A.t_s >= 5.0 & T.A.t_s <= 6.4;
-plot(ai,T.A.t_s(mS),T.A.SW_deg(mS),'-','Color',[0 1 0],'LineWidth',1.0);
-plot(ai,T.B.t_s(mS),T.B.SW_deg(mS),'--','Color',[0 0 1],'LineWidth',1.0);
-plot(ai,T.C.t_s(mS),T.C.SW_deg(mS),'-.','Color',[1 0 0],'LineWidth',1.0);
-xlim(ai,[5.0 6.4]); ylim(ai,[-300 10]); set(ai,'XTick',[],'YTick',[]);
-svArrow(h,[5.0 -210],[4.20 -330]);
-svChk('dock_sw',T.A.SW_deg,[-650 780]);
+hS = svCtrl(h,T.C.t_s,T.C.delta_deg,T.B.t_s,T.B.delta_deg,T.A.t_s,T.A.delta_deg);
+yline(ax,0,'-','Color',[0.2 0.2 0.2],'LineWidth',h.lwZero,'HandleVisibility','off');
+xlim(ax,[0 14]); ylim(ax,[-24 44]); set(ax,'XTick',0:2:14,'YTick',-20:20:40);
+xlabel(ax,'Time [s]','FontSize',h.fsLab); ylabel(ax,'Front wheel angle [deg]','FontSize',h.fsLab);
+svChk('dock_sw',T.A.delta_deg,[-24 44]);
 svLeg(h,hS,svNames(),'fig_dock80_sw',{'northeast','southeast','northwest'},[1 2]);
 saveFullFig(h,'fig_dock80_sw',out);
 
@@ -419,10 +400,10 @@ h = newPanelFig('full'); ax = h.ax;
 hS = svCtrl(h,T.C.t_s,T.C.Mz_real_Nm/1000,T.B.t_s,T.B.Mz_real_Nm/1000, ...
     T.A.t_s,T.A.Mz_real_Nm/1000);
 yline(ax,0,'-','Color',[0.2 0.2 0.2],'LineWidth',h.lwZero,'HandleVisibility','off');
-xlim(ax,[0 14]); ylim(ax,[-3.2 2.7]); set(ax,'XTick',0:2:14,'YTick',-3:1:2);
+xlim(ax,[0 14]); ylim(ax,[-3.0 2.6]); set(ax,'XTick',0:2:14,'YTick',-3:1:2);
 xlabel(ax,'Time [s]','FontSize',h.fsLab); ylabel(ax,['Yaw moment [' u_kn ']'],'FontSize',h.fsLab);
-svChk('dock_mz',T.B.Mz_real_Nm/1000,[-3.2 2.7]);
-svLeg(h,hS,svNames(),'fig_dock80_mz',{'southeast','northeast','southwest','northwest'},[1 2]);
+svChk('dock_mz',T.B.Mz_real_Nm/1000,[-3.0 2.6]);
+svLeg(h,hS,svNames(),'fig_dock80_mz',{'southwest','northeast','southeast','northwest'},[1 2]);
 saveFullFig(h,'fig_dock80_mz',out);
 
 h = newPanelFig('full'); ax = h.ax;
@@ -485,11 +466,12 @@ svLeg(h,hS,svNames(),'fig_hil_ey',{'northeast','southeast','northwest','southwes
 saveFullFig(h,'fig_hil_ey',out);
 
 h = newPanelFig('full'); ax = h.ax;
-hS = svCtrl(h,T.HC.t_s,T.HC.SW_deg,T.HB.t_s,T.HB.SW_deg,T.HA.t_s,T.HA.SW_deg);
-xlim(ax,[0 12.6]); ylim(ax,[-780 780]); set(ax,'XTick',0:2:12,'YTick',-600:300:600);
-xlabel(ax,'Time [s]','FontSize',h.fsLab); ylabel(ax,'Steering wheel [deg]','FontSize',h.fsLab);
-svChk('hil_sw',T.HA.SW_deg,[-780 780]);
-svLeg(h,hS,svNames(),'fig_hil_sw',{'southeast','northeast','southwest','northwest'},[1 2]);
+hS = svCtrl(h,T.HC.t_s,T.HC.delta_deg,T.HB.t_s,T.HB.delta_deg,T.HA.t_s,T.HA.delta_deg);
+yline(ax,0,'-','Color',[0.2 0.2 0.2],'LineWidth',h.lwZero,'HandleVisibility','off');
+xlim(ax,[0 12.6]); ylim(ax,[-46 46]); set(ax,'XTick',0:2:12,'YTick',-40:20:40);
+xlabel(ax,'Time [s]','FontSize',h.fsLab); ylabel(ax,'Front wheel angle [deg]','FontSize',h.fsLab);
+svChk('hil_sw',T.HA.delta_deg,[-46 46]);
+svLeg(h,hS,svNames(),'fig_hil_sw',{'northeast','southeast','southwest','northwest'},[1 2]);
 saveFullFig(h,'fig_hil_sw',out);
 
 h = newPanelFig('full'); ax = h.ax;
